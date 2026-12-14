@@ -11,18 +11,43 @@
       "object": "82 товарные фотографии",
       "platform": "Wildberries",
       "source_urls": [
-        "https://vc.ru/marketing/1061999-kak-zashitit-kartochku-tovara-na-marketpleise-ch2-sudebnaya-praktika"
+        "https://vc.ru/marketing/1061999-kak-zashitit-kartochku-tovara-na-marketpleise-ch2-sudebnaya-praktika",
+        "https://sudact.ru/arbitral/doc/sufz6iKOMBZz/"
       ],
-      "verification_status": "secondary_only_primary_needed",
+      "verification_status": "user_supplied_court_pdf_text_read",
       "expert_status": "pending",
       "claimed_compensation_rub": 1230000,
       "checks": [
-        "Правообладание",
-        "Факт использования",
-        "Досудебная претензия",
-        "Проверить точную резолютивную часть и последующие инстанции"
+        "Сохранить отличие компенсации от судебных расходов",
+        "Суд обязал удалить фотографии, не доказано фактическое исполнение или удаление всех карточек",
+        "Проверить последующие инстанции"
       ],
-      "confirmed_outcome": null
+      "confirmed_outcome": null,
+      "source_file": {
+        "file_name": "A27-2054-2022_20221007_Reshenija_i_postanovlenija.pdf",
+        "page_count": 12,
+        "public_url_access": "not_readable_via_web_tool",
+        "imported_into_application": false
+      },
+      "observed_acts": [
+        {
+          "court": "АС Кемеровской области",
+          "date": "2022-10-07",
+          "announced_at": "2022-10-05",
+          "observed_outcome": "claim_granted_first_instance",
+          "compensation_rub": 1230000,
+          "notary_costs_rub": 35500,
+          "legal_costs_rub": 4000,
+          "state_duty_costs_rub": 25300,
+          "remedy": "Удалить 82 фотографических произведения",
+          "source_pages": [
+            1,
+            3,
+            10,
+            12
+          ]
+        }
+      ]
     },
     {
       "case_number": "А41-5070/2023",
