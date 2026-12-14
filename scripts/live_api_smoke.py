@@ -1,4 +1,4 @@
-"""Explicit live API smoke test: localhost -> PostgreSQL -> LangChain -> GigaChat.
+"""Explicit live API smoke test: localhost -> SQLite/PostgreSQL -> YandexGPT Pro 5.1.
 
 Consumes model/source quota on synthetic client input. No synthetic court acts
 are inserted into the working library. Source failure remains a partial result.
@@ -16,13 +16,14 @@ BASE = "http://127.0.0.1:8010"
 
 
 def main():
+    (ROOT / "data").mkdir(exist_ok=True)
     payload = json.loads((ROOT / "samples/complete.json").read_text(encoding="utf-8"))
     payload.update(
-        mode="gigachat",
-        consent_to_cloud=True,
+        mode="yandex",
+        consent_to_yandex=True,
         search_enabled=True,
         documents=[],
-        title="LangChain + GigaChat Pro — учебная проверка",
+        title="YandexGPT Pro 5.1 — учебная проверка",
     )
     response = httpx.post(
         BASE + "/api/runs", json=payload, headers={"Idempotency-Key": str(uuid.uuid4())}
@@ -38,7 +39,7 @@ def main():
         run = httpx.get(BASE + "/api/runs/" + run_id).json()
         if run["status"] not in {"queued", "running"}:
             report = httpx.get(BASE + "/api/runs/" + run_id + "/export").json()
-            (ROOT / "reports/postgres-langchain-api-live.json").write_text(
+            (ROOT / "data/yandex-api-smoke.json").write_text(
                 json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
             )
             result = run.get("result") or {}
@@ -51,6 +52,10 @@ def main():
                 len(result.get("questions", [])),
                 flush=True,
             )
+            if run["status"] != "completed" or not result.get("search", {}).get("report"):
+                raise SystemExit("Full pipeline not reached: inspect the saved report.")
+            if not result.get("search", {}).get("evidence"):
+                raise SystemExit("No verified evidence: see source warnings and partial result.")
             return
         if index % 6 == 0:
             print("Processing", flush=True)

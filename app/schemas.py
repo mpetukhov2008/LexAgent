@@ -53,7 +53,7 @@ class Intake(StrictModel):
     title: str = Field(min_length=3, max_length=160)
     narrative: str = Field(min_length=20, max_length=12000)
     role: Literal["claimant", "respondent", "unknown"] = "unknown"
-    mode: Literal["demo", "yandex", "gigachat"] = "demo"
+    mode: Literal["demo", "yandex"] = "demo"
     search_enabled: bool = False
     search_query: str = Field(default="", max_length=300)
     consent_to_cloud: bool = False

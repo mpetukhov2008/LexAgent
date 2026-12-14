@@ -8,9 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.agent import AgentError  # noqa: E402
+from app.agent import AgentError, YandexProvider  # noqa: E402
 from app.config import Settings  # noqa: E402
-from app.gigachat import GigaChatProvider  # noqa: E402
 from app.sources import ParserClient  # noqa: E402
 
 
@@ -18,10 +17,10 @@ async def main():
     settings = Settings.from_env()
     result = {}
     try:
-        await GigaChatProvider(settings).access_token()
-        result["gigachat"] = "OAuth OK"
+        await YandexProvider(settings).check()
+        result["yandex"] = "YandexGPT Pro 5.1 OK (native function call)"
     except AgentError as exc:
-        result["gigachat"] = str(exc)
+        result["yandex"] = str(exc)
     try:
         result["parser"] = await ParserClient(settings).diagnose()
     except AgentError as exc:

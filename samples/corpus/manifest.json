@@ -1,6 +1,6 @@
 {
-  "source_report": "reports/ras-gigachat-verified-live.json",
-  "source_report_sha256": "36fa9f0bf6512cbccba6a7a8e99953f9696435680aa5ede7da0be99c48a46a13",
+  "source_report": "samples/corpus/historical_acts.json",
+  "source_report_sha256": "86da239b8241f943b6b616ea3ef8c3f570d18a840bd608e2a7e6a17e9f9a3e19",
   "description": "Historical unreviewed candidates, not an expert-labeled dataset.",
   "acts": [
     {

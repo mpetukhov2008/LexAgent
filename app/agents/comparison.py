@@ -36,7 +36,10 @@ class ComparisonAgent:
             nonlocal inspected, research_calls
             if name == "inspect_cases":
                 inspected = True
-                return {"client_fields": intake, "acts": cases, "review_issues": feedback or [],
+                # Full fragments are read by the researcher; comparison reads verified IDs.
+                summaries = [{k: v for k, v in c.items() if k != "fragments"} for c in cases]
+                return {"client_fields": intake, "acts": summaries,
+                        "review_issues": feedback or [],
                         "evidence_index": [{"id": e["id"], "act_id": e["act_id"],
                                             "page": e["page"]} for e in evidence]}
             if not inspected:

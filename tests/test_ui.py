@@ -30,7 +30,7 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     env = {**os.environ, "DATABASE_URL": "", "DATABASE_PATH": str(tmp_path / "ui.sqlite3"),
-           "PARSER_API_KEY": "ui-test-key", "GIGACHAT_AUTH_KEY": ""}
+           "PARSER_API_KEY": "ui-test-key", "YANDEX_API_KEY": ""}
     process = subprocess.Popen(
         [
             sys.executable,
@@ -234,7 +234,7 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
             page.locator("#menu-toggle").click()
             page.locator("#nav-settings").click()
             assert page.locator("#settings-details").get_attribute("open") is not None
-            page.locator("#mode").select_option("gigachat")
+            page.locator("#mode").select_option("yandex")
             assert page.locator("#consent-wrap").is_visible()
             # Explicitly synthetic event stream checks live progress without paid external APIs.
             fixture = {**exported["run"], "id": "progress-ui-case", "status": "running",

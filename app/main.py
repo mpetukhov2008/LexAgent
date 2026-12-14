@@ -12,12 +12,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.agent import AgentError
+from app.agent import AgentError, YandexProvider
 from app.config import Settings, runtime_instance_id
 from app.contracts import CONTRACT_VERSION
 from app.db import Conflict, Store
 from app.documents import OriginalStore
-from app.gigachat import GigaChatProvider
 from app.integrations import team_agents
 from app.library import ActImport, Library
 from app.postgres import PostgresStore
@@ -88,7 +87,7 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
                 await task
 
     app = FastAPI(
-        title="Довод — исследование судебной практики", version="0.6.1", lifespan=lifespan
+        title="Довод — исследование судебной практики", version="0.7.0", lifespan=lifespan
     )
     app.state.store = store
     app.state.settings = settings
@@ -125,18 +124,19 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
         return run
 
     def check_mode(payload):
-        if payload.mode == "gigachat":
-            if not settings.gigachat_auth_key:
-                raise HTTPException(503, "Настройте GIGACHAT_AUTH_KEY в локальном .env")
-            if not payload.consent_to_cloud:
-                raise HTTPException(422, "Подтвердите отправку текстов в GigaChat")
         if payload.mode == "yandex":
+            if not settings.model_valid:
+                raise HTTPException(503, "Укажите URI YandexGPT Pro 5.1 или оставьте его пустым")
             if not settings.yandex_ready:
                 raise HTTPException(503, "Настройте Yandex AI Studio в локальном .env")
             if not payload.consent_to_yandex:
                 raise HTTPException(
                     422, "Подтвердите отправку введенных текстов в Yandex AI Studio"
                 )
+
+    def check_current_run(run):
+        if run["payload"]["mode"] not in {"demo", "yandex"}:
+            raise HTTPException(409, "Создайте новую версию исследования с новым согласием.")
 
     def check_key(key):
         if not key or not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", key):
@@ -180,12 +180,11 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
     def config():
         return {
             "yandex_ready": settings.yandex_ready,
-            "gigachat_ready": bool(settings.gigachat_auth_key),
-            "gigachat_model": settings.gigachat_model,
-            "model_framework": "LangChain",
+            "model_framework": "Yandex AI Studio / Chat Completions",
             "parser_configured": bool(settings.parser_api_key),
             "database": "PostgreSQL" if settings.database_url else "SQLite",
-            "model": settings.model if settings.yandex_ready else "Alice AI LLM",
+            "model": "YandexGPT Pro 5.1",
+            "model_uri_valid": settings.model_valid,
             "implemented_agents": ["intake", "search", "comparison", "report"] +
                                   (["research"] if research_agent else []) +
                                   (["critique"] if critic_agent else []),
@@ -259,6 +258,7 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
     ):
         check_key(idempotency_key)
         run = get_run(run_id)
+        check_current_run(run)
         if run["status"] != "needs_clarification":
             raise HTTPException(409, "Задание не ожидает уточнений")
         payload = Intake.model_validate(
@@ -277,6 +277,7 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
     @app.post("/api/runs/{run_id}/retry")
     def retry(run_id: str):
         run = get_run(run_id)
+        check_current_run(run)
         check_mode(Intake.model_validate(run["payload"]))
         store.retry(run_id)
         return {"id": run_id, "status": "queued"}
@@ -300,6 +301,7 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
     @app.post("/api/runs/{run_id}/resume")
     def resume(run_id: str):
         run = get_run(run_id)
+        check_current_run(run)
         check_mode(Intake.model_validate(run["payload"]))
         store.resume(run_id)
         return {"id": run_id, "status": "queued"}
@@ -366,13 +368,13 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
                 "OCR доступен; результат требует сверки" if ready else
                 "Установите Tesseract и языки rus/eng; оригиналы сохраняются и без OCR"}
 
-    @app.post("/api/connections/gigachat/check")
-    async def check_gigachat():
+    @app.post("/api/connections/yandex/check")
+    async def check_yandex():
         try:
-            await GigaChatProvider(settings).access_token()
+            await YandexProvider(settings).check()
             return {
                 "ok": True,
-                "message": "Авторизация GigaChat успешна; доступ к модели проверяется при запуске.",
+                "message": "YandexGPT Pro 5.1: генерация и вызов инструмента проверены.",
             }
         except AgentError as exc:
             return {"ok": False, "message": str(exc)}

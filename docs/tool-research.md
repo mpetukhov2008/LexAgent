@@ -1,7 +1,7 @@
 # Инструментальный исследователь актов
 
 Роль `app.agents.tool_research.ResearchAgent` использует `ResearchRequest` и
-`ResearchResponse` 2.1 с поддержкой запросов 2.0. В штатном worker при выборе GigaChat
+`ResearchResponse` 2.1 с поддержкой запросов 2.0. В штатном worker при выборе YandexGPT Pro 5.1
 она включена по умолчанию; `ENABLE_TOOL_RESEARCH=false` возвращает базовый путь.
 Ключи в репозиторий не записывайте. Деморежим не вызывает модель и внешний поиск.
 Если командой передан собственный `research_agent`, он имеет приоритет над флагом.

@@ -114,10 +114,6 @@ class IntakeAgent:
         self.sources = sources_for(payload)
         if provider is not None:
             self.provider = provider
-        elif payload["mode"] == "gigachat":
-            from app.gigachat import GigaChatProvider
-
-            self.provider = GigaChatProvider(settings)
         else:
             self.provider = YandexProvider(settings)
         self.state = checkpoint or {
@@ -297,7 +293,8 @@ class IntakeAgent:
                     {"message": "Запрос к языковой модели", "call": self.state["model_calls"]},
                 )
                 messages = [
-                    {"role": "system", "content": PROMPT},
+                    {"role": "system",
+                     "content": PROMPT + "\nВызови ровно один инструмент за шаг."},
                     {
                         "role": "user",
                         "content": json.dumps(
@@ -310,12 +307,9 @@ class IntakeAgent:
                         ),
                     },
                 ] + self.state["messages"]
-                if self.payload["mode"] == "gigachat":
-                    model_message, usage = await self.provider.choose(
-                        messages, self.available_tools()
-                    )
-                else:
-                    model_message, usage = await self.provider.choose(messages)
+                model_message, usage = await self.provider.choose(
+                    messages, self.available_tools()
+                )
                 for key in self.state["usage"]:
                     self.state["usage"][key] += int(usage.get(key, 0) or 0)
                 calls = model_message.get("tool_calls", [])
@@ -371,13 +365,7 @@ class IntakeAgent:
             "schema_version": "1.0",
             "agent": "intake",
             "mode": self.payload["mode"],
-            "model": (
-                self.settings.gigachat_model
-                if self.payload["mode"] == "gigachat"
-                else self.settings.model
-                if self.payload["mode"] == "yandex"
-                else None
-            ),
+            "model": self.settings.model if self.payload["mode"] == "yandex" else None,
             "title": self.payload["title"],
             "role": self.payload["role"],
             "facts": state["facts"],
@@ -399,6 +387,23 @@ class IntakeAgent:
         }
 
 
+def inline_schema(schema):
+    """Expand local Pydantic references; validation still occurs in the tool handler."""
+    definitions = schema.get("$defs", {})
+
+    def visit(value):
+        if isinstance(value, list):
+            return [visit(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        if "$ref" in value:
+            return visit(definitions[value["$ref"].split("/")[-1]])
+        return {k: visit(v) for k, v in value.items()
+                if k not in {"$defs", "title", "additionalProperties"}}
+
+    return visit(schema)
+
+
 class YandexProvider:
     URL = "https://ai.api.cloud.yandex.net/v1/chat/completions"
 
@@ -406,12 +411,22 @@ class YandexProvider:
         self.settings = settings
         self.transport = transport
 
-    async def choose(self, messages):
+    async def choose(self, messages, tools=None):
+        """One native function call per validated application step."""
+        if not self.settings.model_valid:
+            raise AgentError("YANDEX_MODEL_URI должен указывать на YandexGPT Pro 5.1 в каталоге")
         if not self.settings.yandex_ready:
             raise AgentError("Yandex AI Studio не настроен: проверьте локальный .env")
+        available = TOOLS if tools is None else tools
+        declarations = [
+            {"type": "function", "function": {
+                **tool["function"],
+                "parameters": inline_schema(tool["function"]["parameters"]),
+            }} for tool in available
+        ]
         try:
             async with httpx.AsyncClient(
-                timeout=40, transport=self.transport, follow_redirects=False
+                timeout=60, transport=self.transport, follow_redirects=False
             ) as client:
                 response = await client.post(
                     self.URL,
@@ -423,16 +438,20 @@ class YandexProvider:
                     json={
                         "model": self.settings.model,
                         "messages": messages,
-                        "tools": TOOLS,
+                        "tools": declarations,
                         "tool_choice": "auto",
                         "temperature": 0.1,
-                        "max_tokens": 2500,
+                        "max_tokens": 3000,
                     },
                 )
             if response.status_code in (401, 403):
-                raise AgentError("Yandex отклонил доступ: проверьте ключ, каталог и роль")
+                raise AgentError(f"Yandex API: HTTP {response.status_code}. "
+                                 "Проверьте ключ, каталог и роль")
             if response.status_code == 429:
-                raise AgentError("Лимит Yandex API; повторите запуск позже")
+                raise AgentError("Yandex API: HTTP 429. Превышена квота; повторите позже")
+            if response.status_code in (400, 413):
+                raise AgentError(f"Yandex API: HTTP {response.status_code}. Проверьте модель, "
+                                 "схемы инструментов и объём контекста (32k токенов)")
             if response.status_code != 200:
                 raise AgentError(f"Yandex API вернул HTTP {response.status_code}")
             if len(response.content) > 1_000_000:
@@ -442,18 +461,56 @@ class YandexProvider:
             if choice.get("finish_reason") == "length":
                 raise AgentError("Ответ модели обрезан лимитом токенов")
             message = choice["message"]
-            clean = {
-                "role": "assistant",
-                "content": message.get("content"),
-                "tool_calls": message.get("tool_calls", []),
-            }
-            for call in clean["tool_calls"]:
-                if not isinstance(call.get("id"), str):
-                    raise ValueError("missing tool id")
-            return clean, data.get("usage", {})
+            calls = message.get("tool_calls") or []
+            if not isinstance(calls, list):
+                raise ValueError("invalid tool list")
+            # A model may propose parallel calls despite the instruction. Execute only
+            # the first; send precisely that call/result back, then reevaluate the next step.
+            clean_calls = []
+            if calls:
+                call = calls[0]
+                function = call["function"]
+                if (not isinstance(call["id"], str) or not call["id"]
+                        or not isinstance(function["name"], str)
+                        or not isinstance(function["arguments"], str)):
+                    raise ValueError("invalid tool call")
+                clean_calls.append({
+                    "id": call["id"], "type": "function",
+                    "function": {"name": function["name"],
+                                 "arguments": function["arguments"]},
+                })
+            content = message.get("content") or ""
+            if not isinstance(content, str):
+                raise ValueError("invalid content")
+            usage = data.get("usage") or {}
+            usage = {k: max(0, int(usage.get(k, 0) or 0))
+                     for k in ("prompt_tokens", "completion_tokens")}
+            return {"role": "assistant", "content": content,
+                    "tool_calls": clean_calls}, usage
         except httpx.TimeoutException:
-            raise AgentError("Yandex API не ответил за 40 секунд") from None
+            raise AgentError("Yandex API не ответил за 60 секунд") from None
         except httpx.HTTPError:
             raise AgentError("Не удалось соединиться с Yandex API") from None
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             raise AgentError("Yandex API вернул некорректный формат ответа") from None
+
+    async def check(self):
+        """One paid request with public synthetic input, validating native tool calling."""
+        tools = [{"type": "function", "function": {
+            "name": "connection_check", "description": "Подтвердить соединение",
+            "parameters": {"type": "object", "properties": {
+                "value": {"type": "string", "enum": ["OK"]}}, "required": ["value"]},
+        }}]
+        message, _ = await self.choose([
+            {"role": "system", "content": "Вызови connection_check со значением value=OK."},
+            {"role": "user", "content": "Проверка соединения"},
+        ], tools)
+        calls = message["tool_calls"]
+        try:
+            if (len(calls) != 1 or calls[0]["function"]["name"] != "connection_check"
+                    or json.loads(calls[0]["function"]["arguments"]) != {"value": "OK"}):
+                raise ValueError("invalid diagnostic result")
+        except (ValueError, KeyError, TypeError):
+            raise AgentError("Модель ответила, но проверочный вызов "
+                             "инструмента не прошёл") from None
+        return True

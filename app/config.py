@@ -18,12 +18,9 @@ class Settings:
     api_key: str = field(default="", repr=False)
     folder_id: str = ""
     model_uri: str = ""
-    enable_yandex: bool = False
+    enable_yandex: bool = True
     enable_rule_critic: bool = False
     database_url: str = field(default="", repr=False)
-    gigachat_auth_key: str = field(default="", repr=False)
-    gigachat_scope: str = "GIGACHAT_API_PERS"
-    gigachat_model: str = "GigaChat-2-Pro"
     parser_api_key: str = field(default="", repr=False)
     worker_enabled: bool = True
     poll_seconds: float = 0.3
@@ -52,11 +49,15 @@ class Settings:
 
     @property
     def yandex_ready(self):
-        return bool(self.enable_yandex and self.api_key and self.folder_id)
+        return bool(self.enable_yandex and self.api_key and self.folder_id and self.model_valid)
 
     @property
     def model(self):
-        return self.model_uri or f"gpt://{self.folder_id}/aliceai-llm"
+        return f"gpt://{self.folder_id}/yandexgpt-5.1"
+
+    @property
+    def model_valid(self):
+        return not self.model_uri or self.model_uri == self.model
 
     @classmethod
     def from_env(cls):
@@ -65,9 +66,6 @@ class Settings:
         documents = Path(os.getenv("DOCUMENT_DIR") or str(ROOT / "data/originals"))
         return cls(
             database_url=os.getenv("DATABASE_URL", ""),
-            gigachat_auth_key=os.getenv("GIGACHAT_AUTH_KEY", ""),
-            gigachat_scope=os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
-            gigachat_model=os.getenv("GIGACHAT_MODEL", "GigaChat-2-Pro"),
             parser_api_key=os.getenv("PARSER_API_KEY", ""),
             enable_tool_research=os.getenv("ENABLE_TOOL_RESEARCH", "true").lower() == "true",
             enable_semantic_critic=os.getenv("ENABLE_SEMANTIC_CRITIC", "true").lower() == "true",
@@ -79,6 +77,6 @@ class Settings:
             api_key=os.getenv("YANDEX_API_KEY", "").strip(),
             folder_id=os.getenv("YANDEX_FOLDER_ID", "").strip(),
             model_uri=os.getenv("YANDEX_MODEL_URI", "").strip(),
-            enable_yandex=os.getenv("ENABLE_YANDEX", "false").lower() == "true",
+            enable_yandex=os.getenv("ENABLE_YANDEX", "true").lower() == "true",
             enable_rule_critic=os.getenv("ENABLE_RULE_CRITIC", "false").lower() == "true",
         )

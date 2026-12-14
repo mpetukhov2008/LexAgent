@@ -67,7 +67,7 @@ def test_team_hooks_and_one_bounded_comparison_revision():
     async def run():
         payload = sample()
         intake = await IntakeAgent(payload, Settings()).run(lambda *args: None)
-        payload["mode"] = "gigachat"
+        payload["mode"] = "yandex"
         return await SearchPipeline(Settings(), source=Source(), provider=provider,
                                     research_agent=researcher, critic_agent=critic).run(
             payload, intake, lambda *args: None

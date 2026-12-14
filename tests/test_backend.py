@@ -172,7 +172,7 @@ def test_public_config_describes_current_research_without_credentials(settings):
     from app.contracts import CONTRACT_VERSION
 
     settings.parser_api_key = "sensitive-parser-value"
-    settings.gigachat_auth_key = "sensitive-model-value"
+    settings.api_key = "sensitive-model-value"
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/config")
         value = response.json()
@@ -181,3 +181,18 @@ def test_public_config_describes_current_research_without_credentials(settings):
         assert value["tool_research_enabled"] and value["semantic_critic_enabled"]
         assert value["originals_retained"] and value["limits"]["research_acts"] == 8
         assert "sensitive-" not in response.text
+
+
+def test_archived_mode_cannot_resume_or_transmit(tmp_path):
+    settings = Settings(database=tmp_path / "archive.sqlite3", worker_enabled=False,
+                        api_key="local-test", folder_id="folder")
+    payload = sample()
+    payload.update(mode="archived", consent_to_cloud=True)
+    with TestClient(create_app(settings)) as client:
+        store = client.app.state.store
+        run_id, _ = store.create(payload, "archived-test")
+        assert client.get(f"/api/runs/{run_id}").status_code == 200
+        assert client.post(f"/api/runs/{run_id}/resume").status_code == 409
+        assert client.post(f"/api/runs/{run_id}/retry").status_code == 409
+        assert client.post("/api/runs", json=payload,
+                           headers={"Idempotency-Key": "rejected-archive"}).status_code == 422

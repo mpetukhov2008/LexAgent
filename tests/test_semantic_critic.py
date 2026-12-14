@@ -211,7 +211,7 @@ def test_actual_counterexample_search_is_bounded_recompared_and_checkpointed():
     async def run():
         payload = sample()
         intake = await IntakeAgent(payload, Settings()).run(lambda *a: None)
-        payload["mode"] = "gigachat"
+        payload["mode"] = "yandex"
         first = await pipeline.run(payload, intake, lambda *a: None, state)
         second = await pipeline.run(payload, intake, lambda *a: None, state)
         return first, second
