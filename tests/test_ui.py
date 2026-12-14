@@ -29,7 +29,9 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    env = {**os.environ, "DATABASE_URL": "", "DATABASE_PATH": str(tmp_path / "ui.sqlite3")}
+    env = {**os.environ, "DATABASE_URL": "", "DATABASE_PATH": str(tmp_path / "ui.sqlite3"),
+           "PARSER_API_KEY": "", "PARSER_KAD_API_KEY": "", "PARSER_RAS_API_KEY": "ui-ras",
+           "GIGACHAT_AUTH_KEY": ""}
     process = subprocess.Popen(
         [
             sys.executable,
@@ -144,6 +146,18 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
             assert page.locator(".connection-card").count() == 3
             assert "Parser API" in page.locator(".connection-card").nth(1).inner_text()
             assert page.locator(".connection-card").nth(0).get_by_role("button").is_disabled()
+            source_card = page.locator(".connection-card").nth(1)
+            assert "КАД: нужен ключ" in source_card.inner_text()
+            assert "Банк решений: ключ задан" in source_card.inner_text()
+            assert source_card.get_by_role("button").is_enabled()
+            assert page.locator("#import-kad button").is_disabled()
+            page.route("**/api/connections/parser/check", lambda route: route.fulfill(json={
+                "kad": {"ok": False, "message": "Parser API не настроен: КАД"},
+                "ras": {"ok": True, "message": "Источник выполнил запрос"},
+            }))
+            source_card.get_by_role("button").click()
+            source_card.get_by_text("Банк решений: доступен", exact=False).wait_for()
+            assert "Частично доступен" in source_card.inner_text()
             page.locator("#settings-details").evaluate("e => e.open = false")
             page.locator(".intro").scroll_into_view_if_needed()
             page.locator("#agent-steps [data-stage='search']").click()

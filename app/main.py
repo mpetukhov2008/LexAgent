@@ -178,7 +178,9 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
             "gigachat_ready": bool(settings.gigachat_auth_key),
             "gigachat_model": settings.gigachat_model,
             "model_framework": "LangChain",
-            "parser_configured": bool(settings.parser_api_key),
+            "parser_configured": bool(settings.kad_api_key or settings.ras_api_key),
+            "parser_kad_configured": bool(settings.kad_api_key),
+            "parser_ras_configured": bool(settings.ras_api_key),
             "database": "PostgreSQL" if settings.database_url else "SQLite",
             "model": settings.model if settings.yandex_ready else "Alice AI LLM",
             "implemented_agents": ["intake", "search", "comparison", "report"] +

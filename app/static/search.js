@@ -217,8 +217,8 @@ $('library-form').onsubmit = async event => {
         button.disabled = true; message.textContent = 'Проверяем соединение…';
         try {
           const result = await run(); message.textContent = result.message;
-          badge.textContent = result.ok ? 'Проверено: доступен' : 'Проверка не пройдена';
-          badge.dataset.state = result.ok ? 'ready' : 'missing';
+          badge.textContent = result.ok ? 'Проверено: доступен' : result.partial ? 'Частично доступен' : 'Проверка не пройдена';
+          badge.dataset.state = result.ok ? 'ready' : result.partial ? 'unchecked' : 'missing';
         } catch (error) {message.textContent = error.message; badge.textContent = 'Не удалось проверить'; badge.dataset.state = 'missing';}
         finally {button.disabled = !enabled;}
       };
@@ -229,11 +229,14 @@ $('library-form').onsubmit = async event => {
       'Разбор ситуации, исследование, сравнение и смысловая проверка. Тексты отправляются после вашего согласия.',
       'Проверить авторизацию', settings.gigachat_ready,
       () => api('/api/connections/gigachat/check', {method: 'POST'}));
-    card('КАД и Банк решений', settings.parser_configured ? 'Ключ задан' : 'Нужен Parser API',
-      'Карточки дел, опубликованные акты и PDF поступают через Parser API. Поиск по текстам — в Банке решений.',
-      'Проверить источники', settings.parser_configured, async () => {
+    const kadConfigured = settings.parser_kad_configured;
+    const rasConfigured = settings.parser_ras_configured;
+    const configuredCount = Number(kadConfigured) + Number(rasConfigured);
+    card('КАД и Банк решений', configuredCount ? 'Ключи: ' + configuredCount + ' из 2 источников' : 'Нужен Parser API',
+      'КАД: ' + (kadConfigured ? 'ключ задан' : 'нужен ключ') + '. Банк решений: ' + (rasConfigured ? 'ключ задан' : 'нужен ключ') + '. Карточки дел и PDF поступают через Parser API.',
+      'Проверить источники', configuredCount > 0, async () => {
         const r = await api('/api/connections/parser/check', {method: 'POST'});
-        return {ok: r.kad.ok && r.ras.ok, message: ['КАД: ' + (r.kad.ok ? 'доступен' : r.kad.message), 'Банк решений: ' + (r.ras.ok ? 'доступен' : r.ras.message)].join('. ')};
+        return {ok: r.kad.ok && r.ras.ok, partial: r.kad.ok !== r.ras.ok, message: ['КАД: ' + (r.kad.ok ? 'доступен' : r.kad.message), 'Банк решений: ' + (r.ras.ok ? 'доступен' : r.ras.message)].join('. ')};
       });
     const ocr = card('Оригиналы PDF и OCR', 'Проверяем на компьютере',
       'Оригиналы сохраняются в локальном архиве. Сканы распознаются на русском и английском; текст можно сверить по странице PDF.',
@@ -252,12 +255,12 @@ $('library-form').onsubmit = async event => {
       'Смысловой критик: ' + (settings.semantic_critic_enabled ? 'включён в GigaChat' : 'выключен'),
       'Экспертная разметка: ожидается'
     ]) features.append(el('span', label, 'source-tag'));
-    root.append(features, el('p', 'Проверка КАД и Банка решений использует два обращения к Parser API. Наличие ключа не подтверждает доступ, а история опубликованных актов не гарантирует юридическую окончательность.', 'connection-note'));
+    root.append(features, el('p', 'Проверка КАД и Банка решений использует до двух успешных обращений к Parser API (возможны повторы). Наличие ключа не подтверждает доступ, а история опубликованных актов не гарантирует юридическую окончательность.', 'connection-note'));
     const form = el('form', undefined, 'import-kad');
     const label = el('label', 'Загрузить акты по номеру дела'); label.htmlFor = 'kad-number';
     const input = el('input'); input.id = 'kad-number'; input.placeholder = 'А70-7129/2024'; input.required = true; input.maxLength = 30;
-    const button = el('button', 'Получить акты из КАД', 'secondary'); button.type = 'submit'; button.disabled = !settings.parser_configured;
-    const note = el('p', settings.parser_configured ? 'Карточка и PDF загружаются через Parser API; оригиналы сохраняются. Получение известного дела не заменяет поиск аналогов.' : 'Для загрузки нужен ключ Parser API. Текст акта можно добавить вручную в форме ниже.', 'hint'); note.setAttribute('role', 'status');
+    const button = el('button', 'Получить акты из КАД', 'secondary'); button.type = 'submit'; button.disabled = !kadConfigured;
+    const note = el('p', kadConfigured ? 'Карточка и PDF загружаются через Parser API; оригиналы сохраняются. Получение известного дела не заменяет поиск аналогов.' : 'Для загрузки нужен ключ КАД (Parser API). Текст акта можно добавить вручную в форме ниже.', 'hint'); note.setAttribute('role', 'status');
     form.append(label, input, button, note);
     form.onsubmit = async event => {
       event.preventDefault(); button.disabled = true; note.textContent = 'Получаем карточку и PDF…';
@@ -266,7 +269,7 @@ $('library-form').onsubmit = async event => {
         const r = await api('/api/library/kad?number=' + encodeURIComponent(number), {method: 'POST'});
         note.textContent = r.message + '. Актов: ' + r.imported.length + '. ' + r.warnings.join('. '); await refreshLibrary();
       } catch (error) {note.textContent = error.message;}
-      finally {button.disabled = !settings.parser_configured;}
+      finally {button.disabled = !kadConfigured;}
     };
     $('library-form').before(form); await refreshLibrary();
   } catch (error) { showError(error); }

@@ -25,6 +25,8 @@ class Settings:
     gigachat_scope: str = "GIGACHAT_API_PERS"
     gigachat_model: str = "GigaChat-2-Pro"
     parser_api_key: str = field(default="", repr=False)
+    parser_kad_api_key: str = field(default="", repr=False)
+    parser_ras_api_key: str = field(default="", repr=False)
     worker_enabled: bool = True
     poll_seconds: float = 0.3
     lease_seconds: int = 30
@@ -51,6 +53,14 @@ class Settings:
     ocr_page_timeout: int = 20
 
     @property
+    def kad_api_key(self):
+        return self.parser_kad_api_key.strip() or self.parser_api_key.strip()
+
+    @property
+    def ras_api_key(self):
+        return self.parser_ras_api_key.strip() or self.parser_api_key.strip()
+
+    @property
     def yandex_ready(self):
         return bool(self.enable_yandex and self.api_key and self.folder_id)
 
@@ -69,6 +79,8 @@ class Settings:
             gigachat_scope=os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
             gigachat_model=os.getenv("GIGACHAT_MODEL", "GigaChat-2-Pro"),
             parser_api_key=os.getenv("PARSER_API_KEY", ""),
+            parser_kad_api_key=os.getenv("PARSER_KAD_API_KEY", ""),
+            parser_ras_api_key=os.getenv("PARSER_RAS_API_KEY", ""),
             enable_tool_research=os.getenv("ENABLE_TOOL_RESEARCH", "true").lower() == "true",
             enable_semantic_critic=os.getenv("ENABLE_SEMANTIC_CRITIC", "true").lower() == "true",
             document_dir=documents if documents.is_absolute() else ROOT / documents,

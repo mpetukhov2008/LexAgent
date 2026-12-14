@@ -111,8 +111,13 @@ class ParserClient:
             raise AgentError("Неизвестная операция судебного источника")
         if "key" in params:
             raise AgentError("Недопустимые параметры источника")
+        is_kad = endpoint.startswith("arbitr_api/")
+        api_key = self.settings.kad_api_key if is_kad else self.settings.ras_api_key
+        if not api_key:
+            source_name = "КАД" if is_kad else "Банк решений"
+            raise AgentError(f"Parser API не настроен: {source_name}")
         cache_key = hashlib.sha256(
-            json.dumps([hashlib.sha256(self.settings.parser_api_key.encode()).hexdigest(),
+            json.dumps([hashlib.sha256(api_key.encode()).hexdigest(),
                         endpoint, params], sort_keys=True).encode()
         ).hexdigest()
         target = self.cache_dir / (cache_key + ".json")
@@ -123,8 +128,6 @@ class ParserClient:
                     return cached
             except (ValueError, OSError):
                 pass
-        if not self.settings.parser_api_key:
-            raise AgentError("Parser API не настроен")
         for attempt in range(self.settings.source_attempts):
             if self.calls >= self.settings.source_max_calls:
                 raise AgentError(f"Достигнут лимит {self.settings.source_max_calls} "
@@ -133,7 +136,7 @@ class ParserClient:
             self._save_budget()
             retry_after = 0
             try:
-                return await self._request_once(endpoint, params, target)
+                return await self._request_once(endpoint, params, target, api_key)
             except TransientSourceError as exc:
                 retry_after = exc.retry_after
                 if attempt + 1 >= self.settings.source_attempts:
@@ -142,7 +145,7 @@ class ParserClient:
                                           self.settings.source_backoff * (2 ** attempt))))
         raise AgentError("Судебный источник недоступен")
 
-    async def _request_once(self, endpoint, params, target):
+    async def _request_once(self, endpoint, params, target, api_key):
         try:
             async with httpx.AsyncClient(
                 timeout=75, transport=self.transport, follow_redirects=False
@@ -150,7 +153,7 @@ class ParserClient:
                 async with client.stream(
                     "GET",
                     "https://parser-api.com/parser/" + endpoint,
-                    params={"key": self.settings.parser_api_key, **params},
+                    params={"key": api_key, **params},
                 ) as response:
                     raw = bytearray()
                     async for chunk in response.aiter_bytes():
