@@ -5,11 +5,9 @@ Does not alter any existing Windows service, PostgreSQL cluster or system trust 
 
 import os
 import secrets
-import ssl
 import subprocess
 from pathlib import Path
 
-import httpx
 import psycopg
 from dotenv import dotenv_values, set_key
 
@@ -75,16 +73,7 @@ def main():
     with psycopg.connect(url.rsplit("/", 1)[0] + "/postgres", autocommit=True) as db:
         if not db.execute("SELECT 1 FROM pg_database WHERE datname='prospects'").fetchone():
             db.execute("CREATE DATABASE prospects")
-    ca = data / "gigachat-ca.pem"
-    if not ca.exists():
-        response = httpx.get(
-            "https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt", timeout=30
-        )
-        response.raise_for_status()
-        context = ssl.create_default_context()
-        context.load_verify_locations(cadata=response.text)
-        ca.write_bytes(response.content)
-    print("PostgreSQL ready on localhost:55432. Local GigaChat CA ready. Fill API keys in .env.")
+    print("PostgreSQL ready on localhost:55432. Fill API keys in .env.")
 
 
 if __name__ == "__main__":

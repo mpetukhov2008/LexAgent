@@ -1,14 +1,12 @@
 import asyncio
 import json
-import time
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.agent import AgentError, IntakeAgent, ToolError
+from app.agent import AgentError, IntakeAgent, ToolError, YandexProvider
 from app.config import Settings
-from app.gigachat import GigaChatProvider
 from app.library import ActImport, Library
 from app.main import create_app
 from app.pipeline import SearchPipeline, SearchPlan, role_agent, verify_evidence
@@ -17,87 +15,106 @@ from app.sources import ParserClient, court_url
 from tests.test_agent import sample
 
 
-def test_gigachat_langchain_messages_schema_and_auth_cache():
-    from langchain_core.messages import AIMessage, ToolMessage
-
+def test_yandex_native_tools_schema_and_tool_result_replay():
     requests = []
+    tools = SearchPlan.model_json_schema()
 
     def handler(request):
-        requests.append(request)
-        assert request.headers["Authorization"] == "Basic secret-key"
-        return httpx.Response(
-            200, json={"access_token": "private-token", "expires_at": (time.time() + 1800) * 1000}
-        )
-
-    class Model:
-        def bind_tools(self, tools, tool_choice):
-            assert "$ref" not in json.dumps(tools)
-            assert "$defs" not in json.dumps(tools)
-            assert tool_choice == "auto"
-            return self
-
-        async def ainvoke(self, messages, config):
-            if len(messages) > 1:
-                assert isinstance(messages[-1], ToolMessage)
-                assert messages[-1].name == "list_documents"
-                assert messages[-2].additional_kwargs["functions_state_id"] == "state-1"
-            assert config["callbacks"] == []
-            return AIMessage(
-                content="",
-                tool_calls=[{"id": "call-1", "name": "list_documents", "args": {}}],
-                additional_kwargs={"functions_state_id": "state-1"},
-                usage_metadata={"input_tokens": 5, "output_tokens": 1, "total_tokens": 6},
-            )
+        assert request.headers["Authorization"] == "Api-Key secret-key"
+        assert request.headers["OpenAI-Project"] == "folder"
+        body = json.loads(request.content)
+        assert body["model"] == "gpt://folder/yandexgpt-5.1"
+        assert body["tool_choice"] == "auto"
+        assert {"submit_result"} == {t["function"]["name"] for t in body["tools"]}
+        assert "$ref" not in json.dumps(body["tools"])
+        requests.append(body)
+        if len(requests) == 2:
+            assert body["messages"][-2]["tool_calls"][0]["id"] == "call-1"
+            assert body["messages"][-1]["tool_call_id"] == "call-1"
+            assert body["messages"][-1]["role"] == "tool"
+        return httpx.Response(200, json={
+            "choices": [{"message": {"content": "", "tool_calls": [
+                {"id": "call-1", "type": "function",
+                 "function": {"name": "submit_result",
+                              "arguments": '{"query":"Ozon фото","rationale":"Тест"}'}},
+                {"id": "call-2", "type": "function",
+                 "function": {"name": "other", "arguments": "{}"}},
+            ]}, "finish_reason": "tool_calls"}],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 1},
+        })
 
     async def run():
-        provider = GigaChatProvider(
-            Settings(gigachat_auth_key="secret-key"), httpx.MockTransport(handler), model=Model()
-        )
-        assert await provider.access_token() == await provider.access_token()
+        provider = YandexProvider(Settings(api_key="secret-key", folder_id="folder"),
+                                  httpx.MockTransport(handler))
+        declarations = [{"type": "function", "function": {
+            "name": "submit_result", "description": "Сохранить", "parameters": tools}}]
         messages = [{"role": "user", "content": "Начни"}]
-        message, usage = await provider.choose(messages)
+        message, usage = await provider.choose(messages, declarations)
         assert usage["prompt_tokens"] == 5
-        await provider.choose(
-            messages + [message, {"role": "tool", "tool_call_id": "call-1", "content": "[]"}]
-        )
+        assert len(message["tool_calls"]) == 1
+        await provider.choose(messages + [message, {"role": "tool", "tool_call_id": "call-1",
+                                                    "content": "[]"}], declarations)
 
     asyncio.run(run())
-    assert len(requests) == 1
+    assert len(requests) == 2
 
 
-@pytest.mark.parametrize("status", [401, 403, 429, 500])
-def test_gigachat_errors_never_expose_secrets(status):
-    provider = GigaChatProvider(
-        Settings(gigachat_auth_key="secret-key"),
-        httpx.MockTransport(
-            lambda request: httpx.Response(status, text="secret-key private-token")
-        ),
-    )
+@pytest.mark.parametrize("status", [400, 401, 403, 429, 500])
+def test_yandex_errors_are_safe(status):
+    provider = YandexProvider(Settings(api_key="secret-key", folder_id="folder"),
+                              httpx.MockTransport(
+                                  lambda request: httpx.Response(status, text="secret-key")
+                              ))
     with pytest.raises(AgentError) as error:
-        asyncio.run(provider.access_token())
+        asyncio.run(provider.choose([]))
     assert "secret-key" not in str(error.value)
     assert str(status) in str(error.value)
 
 
-def test_gigachat_requires_consent(tmp_path):
-    settings = Settings(database=tmp_path / "db", gigachat_auth_key="secret", worker_enabled=False)
+def test_yandex_requires_explicit_consent_to_yandex(tmp_path):
+    settings = Settings(database=tmp_path / "db", api_key="secret", folder_id="folder",
+                        worker_enabled=False)
     payload = sample()
-    payload["mode"] = "gigachat"
+    payload.update(mode="yandex", consent_to_cloud=True)
     with TestClient(create_app(settings)) as client:
-        assert (
-            client.post(
-                "/api/runs", json=payload, headers={"Idempotency-Key": "consent-test"}
-            ).status_code
-            == 422
-        )
-        payload["consent_to_cloud"] = True
-        assert (
-            client.post(
-                "/api/runs", json=payload, headers={"Idempotency-Key": "consent-test"}
-            ).status_code
-            == 201
-        )
+        assert client.post("/api/runs", json=payload,
+                           headers={"Idempotency-Key": "consent-test"}).status_code == 422
+        payload["consent_to_yandex"] = True
+        assert client.post("/api/runs", json=payload,
+                           headers={"Idempotency-Key": "consent-test"}).status_code == 201
         assert "secret" not in client.get("/api/config").text
+
+
+def test_yandex_check_requires_native_tool(tmp_path, monkeypatch):
+    def handler(request):
+        body = json.loads(request.content)
+        assert body["tools"][0]["function"]["name"] == "connection_check"
+        return httpx.Response(200, json={"choices": [{"message": {"tool_calls": [
+            {"id": "check", "function": {"name": "connection_check",
+                                       "arguments": '{"value":"OK"}'}}
+        ]}}]})
+
+    settings = Settings(database=tmp_path / "db", api_key="test-key", folder_id="folder",
+                        worker_enabled=False)
+    provider = YandexProvider(settings, httpx.MockTransport(handler))
+    monkeypatch.setattr("app.main.YandexProvider", lambda settings: provider)
+    with TestClient(create_app(settings)) as client:
+        value = client.post("/api/connections/yandex/check").json()
+        assert value["ok"] and "Pro 5.1" in value["message"]
+
+    invalid = YandexProvider(settings, httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
+    ))
+    with pytest.raises(AgentError, match="вызов инструмента"):
+        asyncio.run(invalid.check())
+
+
+def test_other_model_uri_is_not_allowed():
+    settings = Settings(api_key="test", folder_id="folder", model_uri="gpt://folder/other")
+    assert not settings.yandex_ready
+    assert settings.model == "gpt://folder/yandexgpt-5.1"
+    with pytest.raises(AgentError, match="YANDEX_MODEL_URI"):
+        asyncio.run(YandexProvider(settings).choose([]))
 
 
 @pytest.mark.parametrize(
@@ -201,7 +218,7 @@ def test_invalid_citations_are_rejected():
 
 def test_online_agent_cannot_finish_with_unprocessed_fields():
     payload = sample()
-    payload["mode"] = "gigachat"
+    payload["mode"] = "yandex"
     agent = IntakeAgent(payload, Settings())
     for source in agent.sources:
         agent.execute("read_document", {"source_id": source})
@@ -277,14 +294,15 @@ def test_pipeline_preserves_source_failure(tmp_path):
     async def run():
         payload = sample()
         intake = await IntakeAgent(payload, Settings()).run(lambda *args: None)
-        payload["mode"] = "yandex"  # baseline stages, real source requested
+        payload["mode"] = "yandex"
         result = await SearchPipeline(Settings(), source=BrokenSource()).run(
-            payload, intake, lambda *args: None
+            payload, intake, lambda *args: None,
+            saved={"search": {"query": "Ozon фото", "rationale": "Проверка источника"}},
         )
         assert result["status"] == "partial"
         assert result["coverage"]["remote_failed"] is True
         assert "Источник недоступен" in result["warnings"]
-        assert any("Alice AI" in warning for warning in result["warnings"])
+        assert not result["evidence"]
 
     asyncio.run(run())
 

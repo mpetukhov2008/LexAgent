@@ -158,10 +158,10 @@ def test_yandex_errors_never_leak_response_or_key(status):
 def test_yandex_request_contract_and_usage():
     def handle(request):
         assert str(request.url) == YandexProvider.URL
-        assert request.headers["Authorization"] == "Bearer fake-test-key"
+        assert request.headers["Authorization"] == "Api-Key fake-test-key"
         assert request.headers["x-data-logging-enabled"] == "false"
         body = json.loads(request.content)
-        assert body["model"] == "gpt://folder/aliceai-llm"
+        assert body["model"] == "gpt://folder/yandexgpt-5.1"
         assert {t["function"]["name"] for t in body["tools"]} == {
             "list_documents",
             "read_document",
@@ -205,7 +205,7 @@ def test_model_can_repair_invalid_tool_call_and_finish_with_questions():
         def __init__(self):
             self.n = 0
 
-        async def choose(self, messages):
+        async def choose(self, messages, tools=None):
             steps = [
                 ("read_document", {"source_id": "nonexistent"}),
                 ("read_document", {"source_id": "narrative"}),

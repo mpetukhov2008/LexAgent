@@ -30,6 +30,13 @@ class Worker:
         run_id = run["id"]
         pulse = asyncio.create_task(self.pulse(run_id))
         try:
+            if run["payload"]["mode"] not in {"demo", "yandex"}:
+                raise AgentError("Устаревший режим. Создайте новое исследование с новым согласием.")
+            if run["payload"]["mode"] == "yandex":
+                if not self.settings.yandex_ready:
+                    raise AgentError("YandexGPT не настроен: проверьте локальный .env")
+                if not run["payload"].get("consent_to_yandex"):
+                    raise AgentError("Требуется согласие на облачную обработку YandexGPT")
             started = time.monotonic()
             saved = run["checkpoint"] or {}
             intake_state = saved.get("intake", saved if saved.get("version") == 1 else None)
@@ -61,7 +68,7 @@ class Worker:
                         self.settings, library=Library(self.store),
                         research_agent=self.research_agent, critic_agent=self.critic_agent,
                     )
-                    if run["payload"]["mode"] == "gigachat":
+                    if run["payload"]["mode"] == "yandex":
                         pipeline.provider = BudgetedProvider(
                             pipeline.provider, state["budget"], self.settings.total_model_calls,
                             lambda: emit("budget", {"message": "Зарезервирован вызов модели"}),

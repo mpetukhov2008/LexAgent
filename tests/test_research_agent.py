@@ -1,8 +1,10 @@
 import asyncio
+import json
 
+import httpx
 import pytest
 
-from app.agent import AgentError, IntakeAgent
+from app.agent import AgentError, IntakeAgent, YandexProvider
 from app.agents.tool_research import ResearchAgent
 from app.config import Settings
 from app.contracts import ResearchRequest, normalize_evidence
@@ -107,7 +109,8 @@ def test_limited_steps_and_offset():
     assert True in script.errors and result.evidence[0].quote == QUOTE
 
 
-def test_pipeline_research_hook_checkpoints_and_resume_without_repeating_research():
+@pytest.mark.parametrize("native", [False, True])
+def test_pipeline_research_hook_checkpoints_and_resume_without_repeating_research(native):
     acts = ACTS[:1]
     expected, _ = normalize_evidence(record()["items"], acts)
     eid = expected[0]["id"]
@@ -130,7 +133,23 @@ def test_pipeline_research_hook_checkpoints_and_resume_without_repeating_researc
         ("inspect_context", {}), ("submit_result", {"concerns": [], "sufficient": False}),
         ("get_verified_materials", {}), ("finish_report", {}),
     ]
-    provider = Script(steps)
+    if native:
+        queue = iter(steps)
+
+        def handler(request):
+            body = json.loads(request.content)
+            assert body["model"] == "gpt://folder/yandexgpt-5.1"
+            name, args = next(queue)
+            assert name in {tool["function"]["name"] for tool in body["tools"]}
+            return httpx.Response(200, json={"choices": [{"message": {
+                "role": "assistant", "content": "", "tool_calls": [{
+                    "id": name, "function": {"name": name, "arguments": json.dumps(args)}
+                }]
+            }}], "usage": {"prompt_tokens": 2, "completion_tokens": 1}})
+        provider = YandexProvider(Settings(api_key="test-key", folder_id="folder"),
+                                  httpx.MockTransport(handler))
+    else:
+        provider = Script(steps)
     events, state, saved = [], {}, []
     pipeline = SearchPipeline(Settings(), source=Source(), provider=provider,
                               research_agent=ResearchAgent(provider,
@@ -139,7 +158,7 @@ def test_pipeline_research_hook_checkpoints_and_resume_without_repeating_researc
     async def run():
         payload = sample()
         intake = await IntakeAgent(payload, Settings()).run(lambda *args: None)
-        payload["mode"] = "gigachat"
+        payload["mode"] = "yandex"
         first = await pipeline.run(payload, intake, lambda *a: events.append(a), state,
                                    lambda value: saved.append(value.copy()))
         second = await pipeline.run(payload, intake, lambda *a: events.append(a), state,
@@ -164,10 +183,10 @@ def test_full_research_defaults_on_and_can_be_disabled(monkeypatch):
 
 
 @pytest.mark.parametrize("mode,enabled,injected,expected", [
-    ("gigachat", True, False, "tool"),
-    ("gigachat", False, False, "none"),
+    ("yandex", True, False, "tool"),
+    ("yandex", False, False, "none"),
     ("demo", True, False, "none"),
-    ("gigachat", True, True, "injected"),
+    ("yandex", True, True, "injected"),
 ])
 def test_worker_respects_flag_mode_and_injected_team_agent(monkeypatch, mode, enabled,
                                                           injected, expected):
@@ -212,9 +231,10 @@ def test_worker_respects_flag_mode_and_injected_team_agent(monkeypatch, mode, en
     monkeypatch.setattr(module, "Library", lambda store: None)
     sentinel = object() if injected else None
     store = Store()
-    worker = module.Worker(store, Settings(enable_tool_research=enabled), research_agent=sentinel)
+    settings = Settings(enable_tool_research=enabled, api_key='test', folder_id='folder')
+    worker = module.Worker(store, settings, research_agent=sentinel)
     asyncio.run(worker.process({"id": "id", "checkpoint": {}, "payload": {
-        "mode": mode, "search_enabled": True,
+        "mode": mode, "search_enabled": True, "consent_to_yandex": True,
     }}))
     assert "result" in store.result
     actual = captured[0].research_agent

@@ -168,7 +168,7 @@ def test_actual_critic_runs_one_revision_then_limits_report_and_resumes(repair):
     async def run():
         payload = sample()
         intake = await IntakeAgent(payload, Settings()).run(lambda *a: None)
-        payload["mode"] = "gigachat"
+        payload["mode"] = "yandex"
         first_result = await pipeline.run(payload, intake, lambda *e: events.append(e), saved)
         second_result = await pipeline.run(payload, intake, lambda *e: events.append(e), saved)
         return first_result, second_result

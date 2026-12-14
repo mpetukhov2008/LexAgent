@@ -1,4 +1,4 @@
-"""Explicit paid/quota-consuming GigaChat smoke test on synthetic materials only.
+"""Explicit paid/quota-consuming YandexGPT Pro 5.1 smoke test on synthetic materials only.
 
 Uses an in-memory source substitute, not fabricated live judicial search results.
 """
@@ -11,7 +11,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.agent import IntakeAgent  # noqa: E402
+from app.agent import AgentError, IntakeAgent, YandexProvider  # noqa: E402
+from app.agents.semantic_critic import SemanticCritic  # noqa: E402
+from app.agents.tool_research import ResearchAgent  # noqa: E402
+from app.budget import BudgetedProvider  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.pipeline import SearchPipeline  # noqa: E402
 from app.schemas import Intake  # noqa: E402
@@ -51,25 +54,44 @@ async def main():
     payload = Intake.model_validate_json(
         (ROOT / "samples/complete.json").read_text(encoding="utf-8")
     ).model_dump()
-    # Intake already has a separate live test; prepare a deterministic input contract here.
-    intake = await IntakeAgent(payload, settings).run(lambda *args: None)
-    payload["mode"] = "gigachat"
-    events = []
+    if not settings.yandex_ready:
+        raise SystemExit("YandexGPT Pro 5.1 is not configured in .env")
+    payload.update(mode="yandex", consent_to_yandex=True)
+    events, budget = [], {}
 
     def emit(kind, detail):
         events.append({"kind": kind, "detail": detail})
         print(kind, detail.get("stage", ""), detail.get("tool", ""), flush=True)
 
-    result = await SearchPipeline(settings, source=SyntheticSource()).run(payload, intake, emit)
-    (ROOT / "reports/gigachat-pipeline-live.json").write_text(
-        json.dumps(
-            {"synthetic_sources": True, "result": result, "events": events},
-            ensure_ascii=False,
-            indent=2,
-        ),
+    provider = BudgetedProvider(YandexProvider(settings), budget,
+                                settings.total_model_calls, lambda: None)
+    try:
+        intake = await asyncio.wait_for(
+            IntakeAgent(payload, settings, provider=provider).run(
+                lambda state, kind, detail: emit(kind, detail)),
+            timeout=settings.run_timeout,
+        )
+        if intake["questions"]:
+            raise SystemExit("Intake needs clarification: inspect the model tool trace.")
+        result = await asyncio.wait_for(
+            SearchPipeline(settings, source=SyntheticSource(), provider=provider,
+                           research_agent=ResearchAgent(provider, emit),
+                           critic_agent=SemanticCritic(provider, emit)).run(payload, intake, emit),
+            timeout=settings.run_timeout,
+        )
+    except asyncio.TimeoutError:
+        raise SystemExit("Model smoke test timed out") from None
+    except AgentError as exc:
+        raise SystemExit(str(exc)) from None
+    (ROOT / "data").mkdir(exist_ok=True)
+    (ROOT / "data/yandex-pipeline-smoke.json").write_text(
+        json.dumps({"synthetic_sources": True, "intake": intake, "result": result,
+                    "events": events, "execution_budget": budget}, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    print("Live baseline agents completed on synthetic source", flush=True)
+    if not result.get("evidence") or not result.get("comparisons") or "critique" not in result:
+        raise SystemExit("Not all stages reached; review data/yandex-pipeline-smoke.json")
+    print("YandexGPT pipeline reached all stages on synthetic input; legal quality not measured.")
 
 
 if __name__ == "__main__":

@@ -225,10 +225,11 @@ $('library-form').onsubmit = async event => {
       box.append(badge, el('h3', title), el('p', description), button, message); root.append(box);
       return {badge, message, button};
     }
-    card('GigaChat', settings.gigachat_ready ? 'Ключ задан' : 'Нужен ключ',
-      'Разбор ситуации, исследование, сравнение и смысловая проверка. Тексты отправляются после вашего согласия.',
-      'Проверить авторизацию', settings.gigachat_ready,
-      () => api('/api/connections/gigachat/check', {method: 'POST'}));
+    const model = card('YandexGPT Pro 5.1', settings.yandex_ready ? 'Ключ задан' : 'Нужна настройка',
+      'Все ИИ-агенты: разбор, подбор запросов, исследование, сравнение, критика и отчёт. Тексты отправляются после согласия. Проверка использует один запрос к модели.',
+      'Проверить модель', settings.yandex_ready,
+      () => api('/api/connections/yandex/check', {method: 'POST'}));
+    if (settings.model_uri_valid === false) model.message.textContent = 'Укажите URI YandexGPT Pro 5.1 или оставьте YANDEX_MODEL_URI пустым.';
     card('КАД и Банк решений', settings.parser_configured ? 'Ключ задан' : 'Нужен Parser API',
       'Карточки дел, опубликованные акты и PDF поступают через Parser API. Поиск по текстам — в Банке решений.',
       'Проверить источники', settings.parser_configured, async () => {
@@ -248,8 +249,8 @@ $('library-form').onsubmit = async event => {
     const features = el('div', undefined, 'research-settings');
     for (const label of [
       'Хранилище: ' + settings.database,
-      'Исследователь: ' + (settings.tool_research_enabled ? 'включён в GigaChat' : 'базовый режим'),
-      'Смысловой критик: ' + (settings.semantic_critic_enabled ? 'включён в GigaChat' : 'выключен'),
+      'Исследователь: ' + (settings.tool_research_enabled ? 'включён в YandexGPT' : 'базовый режим'),
+      'Смысловой критик: ' + (settings.semantic_critic_enabled ? 'включён в YandexGPT' : 'выключен'),
       'Экспертная разметка: ожидается'
     ]) features.append(el('span', label, 'source-tag'));
     root.append(features, el('p', 'Проверка КАД и Банка решений использует два обращения к Parser API. Наличие ключа не подтверждает доступ, а история опубликованных актов не гарантирует юридическую окончательность.', 'connection-note'));

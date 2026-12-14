@@ -75,7 +75,7 @@ def load_tasks(path):
 
 def historical_acts(root):
     """Known report snapshot; provenance remains unverified until original review."""
-    path = Path(root) / "reports/ras-gigachat-verified-live.json"
+    path = Path(root) / "samples/corpus/historical_acts.json"
     found = {}
 
     def walk(value):

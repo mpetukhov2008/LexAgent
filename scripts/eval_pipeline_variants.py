@@ -12,13 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.agent import AgentError  # noqa: E402
+from app.agent import AgentError, YandexProvider  # noqa: E402
 from app.agents.semantic_critic import SemanticCritic  # noqa: E402
 from app.agents.tool_research import ResearchAgent  # noqa: E402
 from app.budget import BudgetedProvider  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.contracts import ReviewResult, case_key  # noqa: E402
-from app.gigachat import GigaChatProvider  # noqa: E402
 from app.pipeline import SearchPipeline  # noqa: E402
 from app.retrieval_eval import (  # noqa: E402
     historical_acts,
@@ -52,8 +51,8 @@ async def run(args):
     ):
         raise ValueError("Empty or unreviewed split")
     settings = Settings.from_env()
-    if not settings.gigachat_auth_key:
-        raise ValueError("GigaChat key is not configured")
+    if not settings.yandex_ready:
+        raise ValueError("YandexGPT Pro 5.1 is not configured")
     pool = json.loads(args.acts.read_text(encoding="utf-8")) if args.acts else historical_acts(ROOT)
     if isinstance(pool, dict):
         pool = pool["acts"]
@@ -73,7 +72,7 @@ async def run(args):
         for variant in ("without_critic", "full"):
             budget, state, started = {}, {}, time.perf_counter()
             provider = BudgetedProvider(
-                GigaChatProvider(settings), budget, settings.total_model_calls, lambda: None
+                YandexProvider(settings), budget, settings.total_model_calls, lambda: None
             )
             critic = SemanticCritic(provider) if variant == "full" else NoCritic()
             pipeline = SearchPipeline(
@@ -94,7 +93,7 @@ async def run(args):
             try:
                 result = await asyncio.wait_for(
                     pipeline.run(
-                        {"mode": "gigachat", "role": "unknown", "search_query": task.query},
+                        {"mode": "yandex", "role": "unknown", "search_query": task.query},
                         intake,
                         lambda *a: None,
                         state,
@@ -128,7 +127,7 @@ async def run(args):
             )
     report = {
         "corpus_sha256_lf": fingerprint,
-        "model": settings.gigachat_model,
+        "model": settings.model,
         "expert_confirmed": all(t.annotation.status == "confirmed" for t in selected),
         "prompt_code_sha256": hashlib.sha256(
             b"".join(

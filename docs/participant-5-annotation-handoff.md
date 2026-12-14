@@ -1,5 +1,7 @@
 # Передача корпуса участнику 5
 
+> Исторический материал предыдущей версии. Не инструкция для текущей версии; результаты не подтверждают YandexGPT Pro 5.1. Актуальная инструкция — [README](../README.md).
+
 Ответственный за ручную проверку — участник 5, согласно указанию владельца проекта.
 Автоматические оценки не подтверждены человеком и не называются экспертными.
 
@@ -62,7 +64,7 @@ python scripts/eval_retrieval.py --corpus data/corpus/reviewed-tasks.jsonl --spl
 python scripts/eval_retrieval.py --allow-draft --split test --out reports/retrieval-draft.json
 ```
 
-Три исполнения на одном пуле, при настроенной GigaChat:
+Три исполнения на одном пуле, при настроенной прежняя модель:
 
 ```text
 python scripts/eval_pipeline_variants.py --corpus data/corpus/reviewed-tasks.jsonl --limit 1 --out data/eval/variants.json

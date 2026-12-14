@@ -91,7 +91,7 @@ function modeNote() {
   const online = $('mode').value !== 'demo';
   $('consent-wrap').hidden = !online;
   $('consent').required = online;
-  $('mode-note').textContent = $('mode').value === 'gigachat' ? (config.gigachat_ready ? 'Обработка через GigaChat. Тексты будут переданы выбранной модели после вашего согласия.' : 'GigaChat пока не настроен. Проверьте раздел «Подключения» и инструкцию запуска.') : online ? (config.yandex_ready ? 'Обработка через Alice AI. Требуется согласие на передачу текстов.' : 'Облачный режим пока не настроен. Проверьте раздел «Подключения».') : 'Учебный режим по правилам. Модель и внешние судебные источники не вызываются.';
+  $('mode-note').textContent = online ? (config.yandex_ready ? 'Все этапы анализа через YandexGPT Pro 5.1. Требуется согласие на облачную обработку.' : 'YandexGPT пока не настроен. Проверьте ключ, каталог и URI модели в .env.') : 'Учебный режим по правилам. Модель и внешние судебные источники не вызываются.';
 }
 
 function addDocument(name = '', text = '', origin = null) {
@@ -148,6 +148,13 @@ function loadSample(sample) {
   modeNote();
   updateCounter();
 }
+function modeLabel(mode) {
+  return mode === 'demo' ? 'ДЕМОНСТРАЦИЯ' : mode === 'yandex' ? 'YandexGPT' : 'АРХИВ';
+}
+function currentMode(mode) {
+  return mode === 'demo' || mode === 'yandex';
+}
+
 async function history() {
   const runs = await api('/api/runs');
   $('history').replaceChildren();
@@ -155,7 +162,7 @@ async function history() {
   if (!runs.length) $('history').append(el('p', 'Здесь появятся ваши исследования', 'history-empty'));
   for (const run of runs) {
     const b = el('button', run.title);
-    b.append(el('small', statuses[run.status] + ' · ' + run.mode.toUpperCase()));
+    b.append(el('small', statuses[run.status] + ' · ' + modeLabel(run.mode)));
     b.onclick = () => selectRun(run.id);
     b.classList.toggle('selected', run.id === currentId);
     $('history').append(b);
@@ -173,13 +180,13 @@ function render(run) {
     $('run-status').textContent = 'НЕТ ДАННЫХ ДЛЯ ПОИСКА';
   }
   $('export').href = '/api/runs/' + run.id + '/export';
-  $('retry').hidden = run.status !== 'failed';
+  $('retry').hidden = run.status !== 'failed' || !currentMode(run.payload.mode);
   $('cancel').hidden = !['queued', 'running'].includes(run.status);
-  $('resume').hidden = !['cancelled', 'failed'].includes(run.status);
+  $('resume').hidden = !['cancelled', 'failed'].includes(run.status) || !currentMode(run.payload.mode);
   const box = $('result');
   box.replaceChildren();
   box.append(el('h3', run.payload.title, 'result-heading'));
-  box.append(el('div', (run.payload.mode === 'demo' ? 'ДЕМОНСТРАЦИЯ БЕЗ МОДЕЛИ' : run.payload.mode.toUpperCase()) + ' · Попытка ' + run.attempts, 'run-meta'));
+  box.append(el('div', (run.payload.mode === 'demo' ? 'ДЕМОНСТРАЦИЯ БЕЗ МОДЕЛИ' : modeLabel(run.payload.mode)) + ' · Попытка ' + run.attempts, 'run-meta'));
   const excerpts = run.payload.documents.filter(d => d.origin?.excerpt || d.origin?.extraction_incomplete);
   if (excerpts.length) box.append(el('p', 'Ограниченный объём входных документов: ' + excerpts.map(d => d.name).join(', ') + '. Исследованы только переданные фрагменты.', 'notice warn'));
   for (const doc of run.payload.documents) {
@@ -193,6 +200,7 @@ function render(run) {
   if (run.parent_id) box.append(el('div', 'Новая версия. Исходный запуск и его материалы сохранены.', 'run-meta'));
   if (run.payload.revision_note) box.append(el('p', run.payload.revision_note, 'hint'));
   if (run.status === 'cancelled') box.append(el('p', 'Исследование остановлено. Сохранённые этапы можно продолжить.', 'notice warn'));
+  if (!currentMode(run.payload.mode)) box.append(el('p', 'Архивный режим. Создайте новую версию с новым согласием для повторного исследования.', 'notice warn'));
   if (run.error) box.append(el('p', run.error, 'notice fail'));
   if (['queued', 'running'].includes(run.status)) {
     const p = el('p', undefined, 'notice');
@@ -226,7 +234,7 @@ function render(run) {
       input.dataset.field = field; input.rows = 2; input.className = 'revision-answer';
       label.append(input); $('revision-answers').append(label);
     }
-    $('mode').value = run.payload.mode;
+    $('mode').value = currentMode(run.payload.mode) ? run.payload.mode : 'yandex';
     $('search-enabled').checked = Boolean(run.payload.search_enabled);
     $('search-query').value = run.payload.search_query || '';
     modeNote();
@@ -262,7 +270,7 @@ function render(run) {
     factsWrap.append(section);
   }
   box.append(factsWrap);
-  if (result.questions.length) {
+  if (result.questions.length && currentMode(run.payload.mode)) {
     const form = el('form', undefined, 'questions');
     form.append(el('h3', 'Уточнения для юриста'));
     for (const q of result.questions) {
@@ -281,7 +289,7 @@ function render(run) {
       followupConsent = el('input');
       followupConsent.type = 'checkbox';
       followupConsent.required = true;
-      consentLabel.append(followupConsent, document.createTextNode('Разрешаю передать уточнения и исходные тексты в ' + run.payload.mode.toUpperCase()));
+      consentLabel.append(followupConsent, document.createTextNode('Разрешаю передать уточнения и исходные тексты в ' + modeLabel(run.payload.mode)));
       form.append(consentLabel);
     }
     submit.type = 'submit';
