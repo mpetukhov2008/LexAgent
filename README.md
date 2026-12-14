@@ -70,8 +70,9 @@ PDF, PNG или JPG. PDF/изображения обрабатываются **�
 работающий Tesseract с языками rus+eng (состояние — **«Подключения» → «OCR»**).
 Распознанный текст появляется в редактируемом поле; его нужно проверить до
 отправки на анализ. До шести документов, не более 10 МБ на PDF/изображение,
-не более 12 000 символов извлечённого текста в каждом поле. Если PDF длиннее,
-отображается начало текста и предупреждение об усечении. Полный PDF сохраняется
+не более 12 000 символов извлечённого текста в каждом поле. Если извлечённый текст длиннее лимита или прочитан неполностью,
+показывается текст по страницам: выберите нужный фрагмент до 12 000 символов
+и подтвердите его сверку. Первые 12 000 символов автоматически на анализ не отправляются. Полный PDF сохраняется
 локально в `data/originals` и доступен по ссылке рядом с текстом; оригиналы
 изображений после обработки не сохраняются. TXT читается браузером в UTF-8.
 
@@ -283,7 +284,7 @@ sudo apt-get install tesseract-ocr tesseract-ocr-rus
 ```powershell
 .\.venv\Scripts\python.exe -m ruff check app tests scripts
 .\.venv\Scripts\python.exe -m pytest -q -rs
-node --test tests/ui_progress.test.cjs
+node --test tests/ui_progress.test.cjs tests/ui_polling.test.cjs
 .\.venv\Scripts\python.exe scripts/eval_critic.py --split dev --check --out reports/critic-eval-dev.json
 .\.venv\Scripts\python.exe scripts/eval_critic.py --split test --check --out reports/critic-eval-test.json
 .\.venv\Scripts\python.exe scripts/eval_retrieval.py --allow-draft --split test --out reports/retrieval-eval.json
@@ -326,3 +327,6 @@ Node.js нужен только для проверки состояний ин�
 
 История интеграции участников 2 и 5 и состав использованных материалов:
 [отчёт 0.5](reports/integration-2-5-2026-11-10.md).
+
+Текущий план доведения до локального MVP: [этапы и участие эксперта](docs/local-mvp-plan.md).
+Первый набор дел для разработки: [кандидаты](eval/pilot/candidates.json); метки ещё не подтверждены.

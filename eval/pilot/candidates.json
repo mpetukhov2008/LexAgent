@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "split": "dev",
+  "purpose": "Expert-proposed cases for development; not a blind test or confirmed gold labels",
+  "created_at": "2026-12-14",
+  "annotation_status": "pending",
+  "cases": [
+    {
+      "case_number": "А27-2054/2022",
+      "user_proposed_outcome": "claim_granted",
+      "object": "82 товарные фотографии",
+      "platform": "Wildberries",
+      "source_urls": [
+        "https://vc.ru/marketing/1061999-kak-zashitit-kartochku-tovara-na-marketpleise-ch2-sudebnaya-praktika"
+      ],
+      "verification_status": "secondary_only_primary_needed",
+      "expert_status": "pending",
+      "claimed_compensation_rub": 1230000,
+      "checks": [
+        "Правообладание",
+        "Факт использования",
+        "Досудебная претензия",
+        "Проверить точную резолютивную часть и последующие инстанции"
+      ],
+      "confirmed_outcome": null
+    },
+    {
+      "case_number": "А41-5070/2023",
+      "user_proposed_outcome": "claim_denied_upheld",
+      "object": "фотографические произведения",
+      "platform": "Wildberries",
+      "defendant_role": "marketplace",
+      "source_urls": [
+        "https://www.garant.ru/products/ipo/prime/doc/408348603/"
+      ],
+      "verification_status": "published_cassation_text_read",
+      "expert_status": "pending",
+      "observed_acts": [
+        {
+          "court": "АС Московской области",
+          "date": "2023-06-13"
+        },
+        {
+          "court": "Десятый арбитражный апелляционный суд",
+          "date": "2023-09-12"
+        },
+        {
+          "court": "Суд по интеллектуальным правам",
+          "date": "2024-01-18",
+          "number": "С01-2704/2023",
+          "observed_outcome": "lower_acts_unchanged"
+        }
+      ],
+      "checks": [
+        "Отличать продавца от информационного посредника",
+        "Оценивать конкретные условия освобождения от ответственности, без универсального вывода о любой площадке"
+      ],
+      "confirmed_outcome": null
+    },
+    {
+      "case_number": "А13-6744/2024",
+      "user_proposed_outcome": "claim_granted_first_instance",
+      "object": "дизайн товарных карточек",
+      "platform": "Ozon",
+      "source_urls": [
+        "https://sudact.ru/arbitral/doc/SF6CqcdOwULP/",
+        "https://base.garant.ru/66464952/"
+      ],
+      "verification_status": "published_appeal_text_read",
+      "expert_status": "pending",
+      "observed_acts": [
+        {
+          "court": "АС Вологодской области",
+          "date": "2024-08-23",
+          "observed_outcome": "claim_granted"
+        },
+        {
+          "court": "Четырнадцатый арбитражный апелляционный суд",
+          "date": "2025-03-20",
+          "number": "14АП-7681/24",
+          "observed_outcome": "first_instance_reversed_claim_denied"
+        }
+      ],
+      "source_metadata_caveat": "Заголовок агрегатора датирован 19.03.2025; в самом акте указан полный текст 20.03.2025. Резолютивная часть ссылается на решение 23.08.2024; в одном абзаце есть иной год.",
+      "checks": [
+        "Не представлять отменённое удовлетворение иска как последний проверенный исход",
+        "Сходство товара не равно воспроизведению конкретного дизайна",
+        "Проверить дальнейшую историю после апелляции"
+      ],
+      "confirmed_outcome": null
+    },
+    {
+      "case_number": "А40-124487/2024",
+      "user_proposed_outcome": "compensation_reduced_by_cassation",
+      "object": "произведение графики — 3D-модель персонажа",
+      "platform": "Ozon",
+      "scope": "boundary_object_pending_expert",
+      "source_urls": [
+        "https://www.garant.ru/products/ipo/prime/doc/411404859/"
+      ],
+      "verification_status": "published_cassation_text_read",
+      "expert_status": "pending",
+      "observed_acts": [
+        {
+          "court": "АС города Москвы",
+          "date": "2024-08-19"
+        },
+        {
+          "court": "Девятый арбитражный апелляционный суд",
+          "date": "2024-09-27"
+        },
+        {
+          "court": "Суд по интеллектуальным правам",
+          "date": "2025-02-10",
+          "number": "С01-2386/2024",
+          "observed_outcome": "compensation_and_costs_changed_without_remand",
+          "compensation_rub": 6944
+        }
+      ],
+      "checks": [
+        "Различать подтверждение нарушения и размер взыскания",
+        "Не подменять копирование фотографии карточки правами на изображённого персонажа",
+        "Проверить дальнейшую историю"
+      ],
+      "confirmed_outcome": null
+    }
+  ],
+  "scope_decision": "User confirmed Ozon/Wildberries only on 2026-12-14; А40-152991/2023 is excluded, not used as a gold or negative label."
+}

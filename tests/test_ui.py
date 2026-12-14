@@ -92,7 +92,7 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
             page.locator("#files").set_input_files({
                 "name": "scan.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.7",
             })
-            page.wait_for_function("uploadingDocuments")
+            page.wait_for_function("() => uploadingDocuments")
             page.wait_for_timeout(100)
             assert pending_uploads
             assert page.locator("#submit").is_disabled()
@@ -107,7 +107,7 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
                 "name": "a" * 125 + ".txt", "mimeType": "text/plain",
                 "buffer": "Текст документа".encode(),
             })
-            page.wait_for_function("!uploadingDocuments")
+            page.wait_for_function("() => !uploadingDocuments")
             assert len(page.get_by_label("Название документа").input_value()) == 120
             assert page.get_by_label("Название документа").evaluate("e => e.checkValidity()")
             page.locator("#new-run").click()
@@ -125,7 +125,7 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
             page.locator("#files").set_input_files({
                 "name": "long.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.7",
             })
-            page.wait_for_function("!uploadingDocuments")
+            page.wait_for_function("() => !uploadingDocuments")
             body = page.get_by_label("Текст документа", exact=True)
             assert body.input_value() == ""
             assert not body.evaluate("e => e.checkValidity()")
