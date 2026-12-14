@@ -268,6 +268,39 @@ $('library-form').onsubmit = async event => {
       } catch (error) {note.textContent = error.message;}
       finally {button.disabled = !settings.parser_configured;}
     };
-    $('library-form').before(form); await refreshLibrary();
+    const remote = el('form', undefined, 'remote-search');
+    const remoteLabel = el('label', 'Тематический поиск в Банке решений');
+    remoteLabel.htmlFor = 'remote-query';
+    const remoteInput = el('input'); remoteInput.id = 'remote-query'; remoteInput.required = true;
+    remoteInput.minLength = 3; remoteInput.maxLength = 250;
+    remoteInput.placeholder = 'Wildberries фотографии исключительные права';
+    const remoteButton = el('button', 'Найти судебные акты', 'secondary');
+    remoteButton.type = 'submit'; remoteButton.disabled = !settings.parser_configured;
+    const remoteNote = el('p', settings.parser_configured
+      ? 'Отправляется только этот запрос в Parser API. Не вводите конфиденциальные данные. Одна страница, до 20 актов.'
+      : 'Нужен ключ Parser API в .env.', 'hint');
+    remoteNote.setAttribute('role', 'status');
+    const remoteResults = el('div'); remoteResults.id = 'remote-results';
+    remote.append(remoteLabel, remoteInput, remoteButton, remoteNote, remoteResults);
+    remote.onsubmit = async event => {
+      event.preventDefault(); remoteButton.disabled = true; remoteResults.replaceChildren();
+      remoteNote.textContent = 'Ищем в Банке решений…';
+      try {
+        const r = await api('/api/library/remote-search', {method: 'POST', body: JSON.stringify({query: remoteInput.value.trim()})});
+        remoteNote.textContent = 'Показано ' + r.acts.length + ' из ' + r.received + ' полученных актов. ' +
+          (r.limited ? 'Охват ограничен; запрошена одна страница.' : 'Полученная страница обработана.');
+        for (const act of r.acts) {
+          const card = el('article', undefined, 'case-act');
+          card.append(el('h3', act.number), el('p', [act.court, act.date, act.kind].filter(Boolean).join(' · '), 'run-meta'));
+          const link = sourceLink('Открыть судебный акт ↗', act.file_url);
+          if (link) card.append(link);
+          const choose = el('button', 'Выбрать дело для загрузки', 'secondary');
+          choose.type = 'button'; choose.onclick = () => { input.value = act.number; input.focus(); };
+          card.append(choose); remoteResults.append(card);
+        }
+      } catch (error) { remoteNote.textContent = error.message; }
+      finally { remoteButton.disabled = !settings.parser_configured; }
+    };
+    $('library-form').before(remote, form); await refreshLibrary();
   } catch (error) { showError(error); }
 })();

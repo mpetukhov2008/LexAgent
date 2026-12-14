@@ -29,7 +29,8 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    env = {**os.environ, "DATABASE_URL": "", "DATABASE_PATH": str(tmp_path / "ui.sqlite3")}
+    env = {**os.environ, "DATABASE_URL": "", "DATABASE_PATH": str(tmp_path / "ui.sqlite3"),
+           "PARSER_API_KEY": "ui-test-key", "GIGACHAT_AUTH_KEY": ""}
     process = subprocess.Popen(
         [
             sys.executable,
@@ -161,6 +162,17 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
             page.get_by_text(
                 "Библиотека судебных актов · добавить текст из источника", exact=True
             ).click()
+            page.route("**/api/library/remote-search", lambda route: route.fulfill(json={
+                "acts": [{"number": "А27-2054/2022", "court": "Учебный источник",
+                          "date": "2022-10-07", "kind": "Решение",
+                          "file_url": "https://kad.arbitr.ru/example.pdf"}],
+                "received": 1, "limited": True, "coverage": {},
+            }))
+            page.locator("#remote-query").fill("Wildberries фотографии")
+            page.get_by_role("button", name="Найти судебные акты", exact=True).click()
+            page.locator("#remote-results").get_by_text("А27-2054/2022").wait_for()
+            page.get_by_role("button", name="Выбрать дело для загрузки", exact=True).click()
+            assert page.locator("#kad-number").input_value() == "А27-2054/2022"
             page.locator("#act-number").fill("УЧЕБНЫЙ ПРИМЕР")
             page.locator("#act-court").fill("Синтетический источник для теста")
             page.locator("#act-url").fill("https://kad.arbitr.ru/Card/example")

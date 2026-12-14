@@ -1,5 +1,6 @@
 """Bounded multi-query retrieval and fusion before selecting research material."""
 
+import math
 import re
 
 from app.agent import AgentError
@@ -13,6 +14,17 @@ def terms(text):
         word[:7] for word in re.findall(r"[а-яёa-z0-9]{3,}", text.casefold())
         if word not in STOP_WORDS
     ))[:24]
+
+
+def weighted_text_scores(texts, query):
+    """Inverse document-frequency weighted presence, not legal relevance."""
+    tokens = terms(query)
+    matches = [{token for token in tokens if token in text} for text in map(str.casefold, texts)]
+    frequencies = {token: sum(token in row for row in matches) for token in tokens}
+    # Repeated boilerplate does not raise an act's score. Rare query terms count more.
+    weights = {token: 1 + math.log((len(matches) + 1) / (count + 1))
+               for token, count in frequencies.items()}
+    return [sum(weights[token] for token in sorted(row)) for row in matches]
 
 
 def suggested_queries(intake, preferred=""):
