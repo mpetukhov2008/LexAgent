@@ -10,6 +10,7 @@
   <link rel="preload" href="/static/fonts/Manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/interface.css">
+  <script src="/static/polling.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/search.js" defer></script>
   <script src="/static/progress.js" defer></script>
@@ -60,6 +61,7 @@
       <button id="open-connections" class="text-button" type="button">Проверить готовность <span aria-hidden="true">↗</span></button>
     </section>
     <div id="error" role="alert" hidden></div>
+    <div id="connection-status" class="notice warn" role="status" hidden><span id="connection-message"></span> <button id="refresh-connection" type="button" class="text-button">Обновить сейчас</button></div>
     <div class="workspace" id="workspace">
       <section class="panel intake-panel">
         <div class="panel-title"><div><span class="section-number">01 / ИСХОДНЫЕ МАТЕРИАЛЫ</span><h2>Опишите ситуацию</h2></div><span class="panel-mark" aria-hidden="true">↗</span></div>

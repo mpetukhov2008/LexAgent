@@ -39,7 +39,10 @@ def test_extracted_preview_marks_truncation_and_ocr():
         "pages": [{"page": 1, "text": "А" * 13000}],
         "page_quality": [{"origin": "ocr"}],
     })
-    assert len(preview["text"]) == 12000
+    assert preview["text"] == ""
+    assert preview["selection_required"]
+    assert preview["extracted_pages"][0]["text"] == "А" * 13000
+    assert preview["extracted_characters"] == 13000
     assert preview["truncated"] and preview["ocr_used"] and preview["review_required"]
     with pytest.raises(AgentError, match="Текст не найден"):
         decode_upload({"pages": [{"page": 1, "text": ""}]})
@@ -101,3 +104,68 @@ def test_cancelled_image_ocr_reaps_child(tmp_path, monkeypatch):
         asyncio.run(extract_image(tmp_path / "scan.png", Settings()))
     assert process.returncode == -1
     process.wait.assert_awaited_once()
+
+
+def test_long_document_preserves_late_pages_for_explicit_selection():
+    preview = decode_upload({
+        "pages": [{"page": 1, "text": "A" * 12000},
+                  {"page": 2, "text": "Существенное условие на последней странице"}],
+        "page_quality": [{"page": 1, "origin": "pdf_text"},
+                         {"page": 2, "origin": "pdf_text"}],
+    })
+    assert preview["text"] == ""  # A prefix must not be submitted as a full document.
+    assert preview["selection_required"]
+    assert "последней" in preview["extracted_pages"][1]["text"]
+
+
+def test_incomplete_extraction_requires_explicit_review_even_for_short_text():
+    preview = decode_upload({
+        "pages": [{"page": 1, "text": "Текст первой страницы"}, {"page": 2, "text": ""}],
+        "page_quality": [{"page": 1, "origin": "pdf_text"},
+                         {"page": 2, "origin": "unknown", "status": "ocr_unavailable"}],
+    })
+    assert preview["text"] == "" and preview["selection_required"]
+    assert preview["extraction_incomplete"]
+
+
+def test_excerpt_scope_is_validated_and_retained():
+    from pydantic import ValidationError
+
+    from app.schemas import Document
+
+    source = {"source_kind": "pdf", "page_count": 20, "extracted_characters": 50000,
+              "excerpt": True, "original_sha256": "a" * 64}
+    with pytest.raises(ValidationError, match="Подтвердите"):
+        Document(name="Договор", text="Выбранный текст", origin=source)
+    doc = Document(name="Договор", text="Выбранный текст", origin={**source, "reviewed": True})
+    assert doc.model_dump()["origin"]["excerpt"]
+    assert doc.model_dump()["origin"]["original_sha256"] == "a" * 64
+
+
+def test_original_upload_digest_can_be_used_after_run_reload(tmp_path, monkeypatch):
+    settings = Settings(database=tmp_path / "test.sqlite3",
+                        document_dir=tmp_path / "originals", worker_enabled=False)
+
+    async def pdf_text(path, settings):
+        return {"pages": [{"page": 1, "text": "A" * 13000}],
+                "page_quality": [{"origin": "pdf_text"}]}
+
+    monkeypatch.setattr("app.pdf_processing.extract_document", pdf_text)
+    with TestClient(create_app(settings)) as client:
+        upload = client.post("/api/documents/extract", content=b"%PDF-1.7\\nexample",
+                             headers={"X-Document-Name": "long.pdf"}).json()
+        payload = client.get("/api/samples/complete").json()
+        payload["documents"] = [{
+            "name": "Фрагмент", "text": "Выбранный фрагмент",
+            "origin": {"source_kind": "pdf", "page_count": 1,
+                       "extracted_characters": 13000, "excerpt": True, "reviewed": True,
+                       "original_sha256": upload["original_sha256"]},
+        }]
+        created = client.post("/api/runs", json=payload,
+                              headers={"Idempotency-Key": "excerpt-scope-test"})
+        assert created.status_code == 201, created.text
+        stored = client.get("/api/runs/" + created.json()["id"]).json()
+        origin = stored["payload"]["documents"][0]["origin"]
+        assert origin["excerpt"] and origin["reviewed"]
+        original = client.get("/api/documents/" + origin["original_sha256"] + "/original")
+        assert original.status_code == 200

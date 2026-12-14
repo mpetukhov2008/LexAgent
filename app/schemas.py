@@ -25,9 +25,28 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+class DocumentOrigin(StrictModel):
+    # Describes the user's submitted scope; it is not an expert attestation.
+    source_kind: Literal["pdf", "image"]
+    page_count: int = Field(ge=1, le=150)
+    extracted_characters: int = Field(ge=1, le=3_000_000)
+    original_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    excerpt: bool = False
+    extraction_incomplete: bool = False
+    reviewed: bool = False
+
+
 class Document(StrictModel):
     name: str = Field(min_length=1, max_length=120)
     text: str = Field(min_length=1, max_length=12000)
+    origin: DocumentOrigin | None = None
+
+    @model_validator(mode="after")
+    def review_excerpt(self):
+        if self.origin and (self.origin.excerpt or self.origin.extraction_incomplete):
+            if not self.origin.reviewed:
+                raise ValueError("Подтвердите проверку выбранного фрагмента по оригиналу")
+        return self
 
 
 class Intake(StrictModel):

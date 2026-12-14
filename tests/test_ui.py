@@ -112,6 +112,33 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
             assert page.get_by_label("Название документа").evaluate("e => e.checkValidity()")
             page.locator("#new-run").click()
 
+
+            # Long files require an explicit excerpt; late pages remain accessible locally.
+            page.unroute("**/api/documents/extract")
+            page.route("**/api/documents/extract", lambda route: route.fulfill(json={
+                "text": "", "pages": 2, "extracted_characters": 15000,
+                "ocr_used": False, "selection_required": True, "truncated": True,
+                "extraction_incomplete": False,
+                "extracted_pages": [{"page": 1, "text": "A" * 12000},
+                                    {"page": 2, "text": "Существенное условие на странице 2"}],
+            }))
+            page.locator("#files").set_input_files({
+                "name": "long.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.7",
+            })
+            page.wait_for_function("!uploadingDocuments")
+            body = page.get_by_label("Текст документа", exact=True)
+            assert body.input_value() == ""
+            assert not body.evaluate("e => e.checkValidity()")
+            assert "странице 2" in page.get_by_label(
+                "Извлечённый текст документа по страницам", exact=True
+            ).input_value()
+            body.fill("Существенное условие на странице 2")
+            confirm = page.get_by_label("Подтверждаю выбор фрагмента документа", exact=True)
+            assert not confirm.evaluate("e => e.checkValidity()")
+            confirm.check()
+            assert body.evaluate("e => e.checkValidity()")
+            page.locator("#new-run").click()
+
             page.locator("#open-connections").click()
             assert page.locator("#settings-details").get_attribute("open") is not None
             assert page.locator(".connection-card").count() == 3
@@ -237,6 +264,24 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
             assert page.locator("#theme-toggle").evaluate(
                 "node => getComputedStyle(node).animationName"
             ) == "none"
+
+            # A temporary transport error recovers without a manual page reload.
+            page.unroute("**/api/runs/progress-ui-case")
+            attempts = []
+
+            def unstable_run(route):
+                attempts.append(True)
+                if len(attempts) == 1:
+                    route.abort("connectionreset")
+                else:
+                    route.fulfill(json=fixture)
+
+            page.route("**/api/runs/progress-ui-case", unstable_run)
+            page.reload()
+            page.locator("#connection-status").wait_for(state="visible")
+            page.locator("#connection-status").wait_for(state="hidden", timeout=15000)
+            assert len(attempts) >= 2
+
             assert not errors
             browser.close()
     finally:

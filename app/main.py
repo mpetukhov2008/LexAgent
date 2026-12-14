@@ -335,6 +335,7 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
         if extension == ".pdf":
             digest = OriginalStore(settings.document_dir).put(raw)
             outcome["original_url"] = f"/api/documents/{digest}/original"
+            outcome["original_sha256"] = digest
         return outcome
 
     @app.get("/api/documents/{digest}/original")
