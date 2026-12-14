@@ -431,7 +431,7 @@ class YandexProvider:
                 response = await client.post(
                     self.URL,
                     headers={
-                        "Authorization": f"Bearer {self.settings.api_key}",
+                        "Authorization": f"Api-Key {self.settings.api_key}",
                         "OpenAI-Project": self.settings.folder_id,
                         "x-data-logging-enabled": "false",
                     },

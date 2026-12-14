@@ -20,7 +20,7 @@ def test_yandex_native_tools_schema_and_tool_result_replay():
     tools = SearchPlan.model_json_schema()
 
     def handler(request):
-        assert request.headers["Authorization"] == "Bearer secret-key"
+        assert request.headers["Authorization"] == "Api-Key secret-key"
         assert request.headers["OpenAI-Project"] == "folder"
         body = json.loads(request.content)
         assert body["model"] == "gpt://folder/yandexgpt-5.1"

@@ -158,7 +158,7 @@ def test_yandex_errors_never_leak_response_or_key(status):
 def test_yandex_request_contract_and_usage():
     def handle(request):
         assert str(request.url) == YandexProvider.URL
-        assert request.headers["Authorization"] == "Bearer fake-test-key"
+        assert request.headers["Authorization"] == "Api-Key fake-test-key"
         assert request.headers["x-data-logging-enabled"] == "false"
         body = json.loads(request.content)
         assert body["model"] == "gpt://folder/yandexgpt-5.1"
