@@ -3,7 +3,7 @@
   "split": "dev",
   "purpose": "Expert-proposed cases for development; not a blind test or confirmed gold labels",
   "created_at": "2026-12-14",
-  "annotation_status": "pending",
+  "annotation_status": "dev_query_relevance_reviewed",
   "cases": [
     {
       "case_number": "А27-2054/2022",
@@ -15,7 +15,7 @@
         "https://sudact.ru/arbitral/doc/sufz6iKOMBZz/"
       ],
       "verification_status": "user_supplied_court_pdf_text_read",
-      "expert_status": "pending",
+      "expert_status": "relevance_reviewed_for_pilot_dev_001",
       "claimed_compensation_rub": 1230000,
       "checks": [
         "Сохранить отличие компенсации от судебных расходов",
@@ -59,7 +59,7 @@
         "https://www.garant.ru/products/ipo/prime/doc/408348603/"
       ],
       "verification_status": "published_cassation_text_read",
-      "expert_status": "pending",
+      "expert_status": "relevance_reviewed_for_pilot_dev_001",
       "observed_acts": [
         {
           "court": "АС Московской области",
@@ -92,7 +92,7 @@
         "https://base.garant.ru/66464952/"
       ],
       "verification_status": "published_appeal_text_read",
-      "expert_status": "pending",
+      "expert_status": "relevance_reviewed_for_pilot_dev_001",
       "observed_acts": [
         {
           "court": "АС Вологодской области",
@@ -124,7 +124,7 @@
         "https://www.garant.ru/products/ipo/prime/doc/411404859/"
       ],
       "verification_status": "published_cassation_text_read",
-      "expert_status": "pending",
+      "expert_status": "relevance_reviewed_for_pilot_dev_001",
       "observed_acts": [
         {
           "court": "АС города Москвы",
@@ -150,5 +150,6 @@
       "confirmed_outcome": null
     }
   ],
-  "scope_decision": "User confirmed Ozon/Wildberries only on 2026-12-14; А40-152991/2023 is excluded, not used as a gold or negative label."
+  "scope_decision": "User confirmed Ozon/Wildberries only on 2026-12-14; А40-152991/2023 is excluded, not used as a gold or negative label.",
+  "annotation_scope": "Only relevance for pilot-dev-001 is reviewed; latest procedural history and overall search quality are not confirmed."
 }
