@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import time
 
 from pydantic import Field, field_validator
@@ -124,8 +125,15 @@ class Library:
         return json.loads(row["payload"]) if row else None
 
     def search(self, query):
-        tokens = terms(query)
+        number = query.strip().upper().replace("A", "А")
         with self.store.connect() as db:
+            if re.fullmatch(r"А\d{1,3}-\d{1,8}/\d{4}", number):
+                rows = db.execute(
+                    "SELECT payload FROM judicial_acts WHERE number=? OR number=? "
+                    "ORDER BY imported_at DESC LIMIT 10",
+                    (number, number.replace("А", "A")),
+                ).fetchall()
+                return [json.loads(row["payload"]) for row in rows]
             if hasattr(self.store, "url"):
                 rows = db.execute(
                     "SELECT payload,text_content FROM judicial_acts WHERE "
@@ -143,6 +151,7 @@ class Library:
                     "SELECT payload,text_content FROM judicial_acts ORDER BY "
                     "imported_at DESC LIMIT 1000"
                 ).fetchall()
+        tokens = terms(query)
         scored = [
             (sum(term in row["text_content"].casefold() for term in tokens), row) for row in rows
         ]

@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.agent import AgentError
@@ -20,13 +21,17 @@ from app.gigachat import GigaChatProvider
 from app.integrations import team_agents
 from app.library import ActImport, Library
 from app.postgres import PostgresStore
-from app.schemas import Clarifications, Intake
+from app.schemas import Clarifications, Intake, StrictModel
 from app.sources import ParserClient
 from app.upload_processing import decode_upload, extract_image, validate_upload
 from app.worker import Worker
 
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent.parent / "samples"
+
+
+class RemoteSearch(StrictModel):
+    query: str = Field(min_length=3, max_length=250)
 
 
 class BodyLimit:
@@ -380,6 +385,19 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
     async def check_parser():
         return await ParserClient(settings).diagnose()
 
+    @app.post("/api/library/remote-search")
+    async def remote_search(value: RemoteSearch):
+        query = value.query.strip()
+        if not 3 <= len(query) <= 250:
+            raise HTTPException(422, "Введите поисковый запрос от 3 до 250 символов")
+        source = ParserClient(settings)
+        try:
+            acts, coverage = await source.search_pages({"text": query}, max_pages=1)
+        except AgentError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return {"acts": acts[:20], "received": len(acts), "coverage": coverage,
+                "limited": len(acts) > 20 or not coverage.get("pagination_complete", False)}
+
     @app.post("/api/library/kad")
     async def import_kad(number: str):
         source = ParserClient(settings)
@@ -397,7 +415,9 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
             try:
                 case["pages"] = await source.read_act(case)
                 library.save(case)
-                imported.append({"number": case["number"], "pages": len(case["pages"])})
+                imported.append({"number": case["number"], "pages": len(case["pages"]),
+                                 "date": case.get("date", ""), "kind": case.get("kind", ""),
+                                 "document_sha256": case.get("document_sha256")})
             except AgentError as exc:
                 warnings.append(str(exc))
         return {
