@@ -55,7 +55,7 @@ jobs:
       - name: Lint
         run: python -m ruff check app tests scripts
       - name: Event-driven interface states
-        run: node --test tests/ui_progress.test.cjs
+        run: node --test tests/ui_progress.test.cjs tests/ui_polling.test.cjs
       - name: Backend and PostgreSQL tests
         run: python -m pytest -q -rs --ignore=tests/test_ui.py --junitxml=reports/ci-postgres.xml
       - name: Structural critic regression evaluation
@@ -99,7 +99,7 @@ jobs:
       - name: Lint
         run: python -m ruff check app tests scripts
       - name: Event-driven interface states
-        run: node --test tests/ui_progress.test.cjs
+        run: node --test tests/ui_progress.test.cjs tests/ui_polling.test.cjs
       - name: SQLite API and browser tests
         run: python -m pytest -q -rs --ignore=tests/test_postgres.py --junitxml=reports/ci-windows.xml
       - name: Structural critic regression evaluation

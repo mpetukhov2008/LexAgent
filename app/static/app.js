@@ -18,7 +18,6 @@ const statuses = {
 };
 let config = {},
   currentId = null,
-  timer = null,
   lastRendered = "",
   submission = null;
 let revisionParent = null;
@@ -80,7 +79,11 @@ async function api(path, options = {}) {
     }
   });
   const value = await r.json();
-  if (!r.ok) throw new Error(typeof value.detail === 'string' ? value.detail : 'Проверьте поля: ' + JSON.stringify(value.detail));
+  if (!r.ok) {
+    const error = new Error(typeof value.detail === 'string' ? value.detail : 'Проверьте поля: ' + JSON.stringify(value.detail));
+    error.status = r.status;
+    throw error;
+  }
   return value;
 }
 
@@ -91,7 +94,7 @@ function modeNote() {
   $('mode-note').textContent = $('mode').value === 'gigachat' ? (config.gigachat_ready ? 'Обработка через GigaChat. Тексты будут переданы выбранной модели после вашего согласия.' : 'GigaChat пока не настроен. Проверьте раздел «Подключения» и инструкцию запуска.') : online ? (config.yandex_ready ? 'Обработка через Alice AI. Требуется согласие на передачу текстов.' : 'Облачный режим пока не настроен. Проверьте раздел «Подключения».') : 'Учебный режим по правилам. Модель и внешние судебные источники не вызываются.';
 }
 
-function addDocument(name = '', text = '') {
+function addDocument(name = '', text = '', origin = null) {
   if ($('documents').children.length >= 6) throw new Error('Можно добавить не более 6 текстов');
   const box = el('div', undefined, 'document'),
     remove = el('button', 'Удалить', 'remove');
@@ -111,7 +114,23 @@ function addDocument(name = '', text = '') {
   body.placeholder = 'Вставьте текст документа';
   body.setAttribute('aria-label', 'Текст документа');
   box.append(remove, nameInput, body);
+  box.documentOrigin = origin ? {...origin} : null;
+  if (origin?.excerpt || origin?.extraction_incomplete) {
+    const note = el('p', 'Анализируется выбранный фрагмент. Остальная часть документа не исследуется.', 'notice warn');
+    const label = el('label', undefined, 'checkbox');
+    const reviewed = el('input');
+    reviewed.type = 'checkbox';
+    reviewed.required = true;
+    reviewed.setAttribute('aria-label', 'Подтверждаю выбор фрагмента документа');
+    reviewed.onchange = () => { box.documentOrigin.reviewed = reviewed.checked; };
+    box.documentOrigin.reviewed = false;
+    label.append(reviewed, document.createTextNode('Я сверил фрагмент с оригиналом и понимаю ограничение исследования'));
+    box.append(note, label);
+  }
+  body.oninput = () => body.setCustomValidity(body.value.length > 12000 ? 'Не более 12 000 символов в выбранном фрагменте' : '');
+  body.oninput();
   $('documents').append(box);
+  return box;
 }
 
 function loadSample(sample) {
@@ -125,7 +144,7 @@ function loadSample(sample) {
   $('mode').value = 'demo';
   $('consent').checked = false;
   $('documents').replaceChildren();
-  sample.documents.forEach(d => addDocument(d.name, d.text));
+  sample.documents.forEach(d => addDocument(d.name, d.text, d.origin));
   modeNote();
   updateCounter();
 }
@@ -161,6 +180,16 @@ function render(run) {
   box.replaceChildren();
   box.append(el('h3', run.payload.title, 'result-heading'));
   box.append(el('div', (run.payload.mode === 'demo' ? 'ДЕМОНСТРАЦИЯ БЕЗ МОДЕЛИ' : run.payload.mode.toUpperCase()) + ' · Попытка ' + run.attempts, 'run-meta'));
+  const excerpts = run.payload.documents.filter(d => d.origin?.excerpt || d.origin?.extraction_incomplete);
+  if (excerpts.length) box.append(el('p', 'Ограниченный объём входных документов: ' + excerpts.map(d => d.name).join(', ') + '. Исследованы только переданные фрагменты.', 'notice warn'));
+  for (const doc of run.payload.documents) {
+    if (doc.origin?.original_sha256) {
+      const link = el('a', 'Оригинал: ' + doc.name + ' ↗');
+      link.href = '/api/documents/' + doc.origin.original_sha256 + '/original';
+      link.target = '_blank'; link.rel = 'noopener noreferrer';
+      box.append(link);
+    }
+  }
   if (run.parent_id) box.append(el('div', 'Новая версия. Исходный запуск и его материалы сохранены.', 'run-meta'));
   if (run.payload.revision_note) box.append(el('p', run.payload.revision_note, 'hint'));
   if (run.status === 'cancelled') box.append(el('p', 'Исследование остановлено. Сохранённые этапы можно продолжить.', 'notice warn'));
@@ -293,11 +322,10 @@ function render(run) {
   if (result.search_notice) box.append(el('p', result.search_notice, 'notice warn'));
   box.append(el('p', result.limits[1], 'hint'));
 }
-async function refreshRun() {
-  const id = currentId;
-  if (!id) return;
+async function refreshRun(id = currentId, isCurrent = () => id === currentId) {
+  if (!id || !isCurrent()) return false;
   const [run, events] = await Promise.all([api('/api/runs/' + id), api('/api/runs/' + id + '/events')]);
-  if (currentId !== id) return;
+  if (currentId !== id || !isCurrent()) return false;
   const signature = id + run.status + run.updated_at;
   if (signature !== lastRendered) {
     render(run);
@@ -311,19 +339,37 @@ async function refreshRun() {
     if (event.detail.ok === false) li.append(el('span', ' · ' + event.detail.message));
     $('trace').append(li);
   }
-  if (['queued', 'running'].includes(run.status)) timer = setTimeout(() => refreshRun().catch(showError), 700);
-  else await history();
+  const active = ['queued', 'running'].includes(run.status);
+  if (!active) await history();
+  return active;
 }
+function clearConnectionNotice() {
+  $('connection-status').hidden = true;
+}
+const runPoller = new window.DovodRunPoller({
+  refresh: refreshRun,
+  onRecovered: clearConnectionNotice,
+  onError: (error, state) => {
+    $('connection-status').hidden = false;
+    $('connection-message').textContent = state.retrying
+      ? 'Связь с локальным сервером прервалась. Повтор через ' + Math.ceil(state.delay / 1000) + ' с. Результат на сервере не сбрасывается.'
+      : (error.message || 'Не удалось открыть исследование') + '. Можно повторить обновление.';
+  }
+});
+$('refresh-connection').onclick = () => {
+  if (currentId) { clearConnectionNotice(); void runPoller.start(currentId); }
+};
 async function selectRun(id) {
   window.openDovodWorkspace?.();
   document.body.classList.remove('history-open');
   $('menu-toggle').setAttribute('aria-expanded', 'false');
-  clearTimeout(timer);
+  runPoller.stop();
+  clearConnectionNotice();
   currentId = id;
   lastRendered = '';
   location.hash = id;
   try {
-    await refreshRun();
+    await runPoller.start(id);
   } catch (e) {
     showError(e);
   }
@@ -348,7 +394,8 @@ $('intake-form').onsubmit = async event => {
       .filter(input => input.value.trim()).map(input => [input.dataset.field, input.value.trim()])),
     documents: [...$('documents').children].map(d => ({
       name: d.querySelector('input').value,
-      text: d.querySelector('textarea').value
+      text: d.querySelector('textarea').value,
+      ...(d.documentOrigin ? {origin: d.documentOrigin} : {})
     }))
   };
   const body = JSON.stringify(payload);
@@ -380,7 +427,8 @@ $('intake-form').onsubmit = async event => {
 };
 $('new-run').onclick = () => {
   cancelDocumentUpload();
-  clearTimeout(timer);
+  runPoller.stop();
+  clearConnectionNotice();
   currentId = null;
   revisionParent = null;
   submission = null;
@@ -483,9 +531,29 @@ async function addFiles(files) {
       const data = await response.json();
       if (!isCurrent()) return;
       if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Ошибка распознавания');
-      addDocument(file.name, data.text);
-      const box = $('documents').lastElementChild;
-      const status = el('p', 'Страниц: ' + data.pages + '. ' + (data.ocr_used ? 'Применён OCR. ' : 'Извлечён текст PDF. ') + (data.truncated ? 'Показаны первые 12 000 символов. ' : '') + 'Проверьте и при необходимости исправьте текст.', 'hint');
+      const origin = {
+        source_kind: /\.pdf$/i.test(file.name) ? 'pdf' : 'image',
+        page_count: data.pages,
+        extracted_characters: data.extracted_characters,
+        original_sha256: data.original_sha256 || null,
+        excerpt: Boolean(data.selection_required),
+        extraction_incomplete: Boolean(data.extraction_incomplete),
+        reviewed: false
+      };
+      const box = addDocument(file.name, data.text, origin);
+      if (data.selection_required) {
+        const preview = el('details');
+        preview.open = true;
+        preview.append(el('summary', 'Извлечённый текст по страницам · выберите нужный фрагмент'));
+        const fullText = el('textarea');
+        fullText.readOnly = true; fullText.rows = 8;
+        fullText.setAttribute('aria-label', 'Извлечённый текст документа по страницам');
+        fullText.value = (data.extracted_pages || []).map(p => '[Страница ' + p.page + ']\n' + p.text).join('\n\n');
+        preview.append(fullText);
+        box.append(preview);
+        box.querySelector('textarea').placeholder = 'Вставьте сюда выбранный фрагмент из текста по страницам — до 12 000 символов';
+      }
+      const status = el('p', 'Страниц: ' + data.pages + '. ' + (data.ocr_used ? 'Применён OCR. ' : 'Извлечён текст PDF. ') + (data.selection_required ? 'Требуется вручную выбрать фрагмент до 12 000 символов. ' : '') + (data.extraction_incomplete ? 'Некоторые страницы прочитаны не полностью. ' : '') + 'Проверьте и при необходимости исправьте текст.', 'hint');
       if (data.original_url) {
         const link = el('a', 'Открыть PDF ↗');
         link.href = data.original_url;

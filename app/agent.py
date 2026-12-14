@@ -388,6 +388,8 @@ class IntakeAgent:
             "steps": state["steps"],
             "usage": state["usage"],
             "ready_for_search": not bool(state["questions"]),
+            "document_scope": [{"name": d["name"], **d["origin"]}
+                               for d in self.payload["documents"] if d.get("origin")],
             "limits": [
                 "Это разбор исходных сведений, а не оценка перспектив и не поиск судебных дел.",
                 "Цитата подтверждает наличие слов в источнике, но не достоверность утверждения.",

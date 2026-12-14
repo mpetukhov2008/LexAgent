@@ -132,12 +132,32 @@ async def extract_image(path, settings):
 
 def decode_upload(result):
     pages = result.get("pages", [])
-    if not isinstance(pages, list) or not pages:
+    if not isinstance(pages, list) or not 1 <= len(pages) <= 150:
         raise AgentError("Документ не содержит читаемых страниц")
-    text = "\n\n".join(p.get("text", "") for p in pages if isinstance(p, dict))
+    for page in pages:
+        if not isinstance(page, dict) or not isinstance(page.get("text"), str):
+            raise AgentError("Некорректный текст страницы")
+        if type(page.get("page")) is not int or not 1 <= page["page"] <= 150:
+            raise AgentError("Некорректный номер страницы")
+    if len({p["page"] for p in pages}) != len(pages):
+        raise AgentError("Повторяющийся номер страницы")
+    text = "\n\n".join(p["text"] for p in pages)
     if not text.strip():
         raise AgentError("Текст не найден. Проверьте OCR или качество скана")
-    quality = result.get("page_quality", [])
-    return {"text": text[:12000], "pages": len(pages),
-            "ocr_used": any(q.get("origin") == "ocr" for q in quality),
-            "truncated": len(text) > 12000, "review_required": True}
+    if len(text) > 3_000_000:
+        raise AgentError("Извлечённый текст превышает допустимый размер")
+    quality = [q for q in result.get("page_quality", []) if isinstance(q, dict)]
+    incomplete = any(q.get("truncated") or
+                     q.get("status") in {"ocr_unavailable", "ocr_failed"} for q in quality)
+    selection_required = len(text) > 12000 or incomplete
+    return {
+        "text": "" if selection_required else text,
+        "pages": len(pages),
+        "extracted_characters": len(text),
+        "ocr_used": any(q.get("origin") == "ocr" for q in quality),
+        "truncated": selection_required,
+        "selection_required": selection_required,
+        "extraction_incomplete": incomplete,
+        "extracted_pages": pages if selection_required else [],
+        "review_required": True,
+    }

@@ -92,7 +92,7 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
             page.locator("#files").set_input_files({
                 "name": "scan.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.7",
             })
-            page.wait_for_function("uploadingDocuments")
+            page.wait_for_function("() => uploadingDocuments")
             page.wait_for_timeout(100)
             assert pending_uploads
             assert page.locator("#submit").is_disabled()
@@ -107,9 +107,36 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
                 "name": "a" * 125 + ".txt", "mimeType": "text/plain",
                 "buffer": "Текст документа".encode(),
             })
-            page.wait_for_function("!uploadingDocuments")
+            page.wait_for_function("() => !uploadingDocuments")
             assert len(page.get_by_label("Название документа").input_value()) == 120
             assert page.get_by_label("Название документа").evaluate("e => e.checkValidity()")
+            page.locator("#new-run").click()
+
+
+            # Long files require an explicit excerpt; late pages remain accessible locally.
+            page.unroute("**/api/documents/extract")
+            page.route("**/api/documents/extract", lambda route: route.fulfill(json={
+                "text": "", "pages": 2, "extracted_characters": 15000,
+                "ocr_used": False, "selection_required": True, "truncated": True,
+                "extraction_incomplete": False,
+                "extracted_pages": [{"page": 1, "text": "A" * 12000},
+                                    {"page": 2, "text": "Существенное условие на странице 2"}],
+            }))
+            page.locator("#files").set_input_files({
+                "name": "long.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.7",
+            })
+            page.wait_for_function("() => !uploadingDocuments")
+            body = page.get_by_label("Текст документа", exact=True)
+            assert body.input_value() == ""
+            assert not body.evaluate("e => e.checkValidity()")
+            assert "странице 2" in page.get_by_label(
+                "Извлечённый текст документа по страницам", exact=True
+            ).input_value()
+            body.fill("Существенное условие на странице 2")
+            confirm = page.get_by_label("Подтверждаю выбор фрагмента документа", exact=True)
+            assert not confirm.evaluate("e => e.checkValidity()")
+            confirm.check()
+            assert body.evaluate("e => e.checkValidity()")
             page.locator("#new-run").click()
 
             page.locator("#open-connections").click()
@@ -148,7 +175,15 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
             page.get_by_role("button", name="Полные сведения", exact=True).click()
             page.locator("#search-enabled").check()
             page.locator("#submit").click()
-            page.locator("#result .search-results").wait_for(timeout=20000)
+            try:
+                page.locator("#result .search-results").wait_for(timeout=20000)
+            except Exception as exc:
+                raise AssertionError({
+                    "browser_errors": errors,
+                    "alert": page.locator("#error").inner_text(),
+                    "connection": page.locator("#connection-status").inner_text(),
+                    "status": page.locator("#run-status").inner_text(),
+                }) from exc
             assert page.locator(".case-card").count() == 1
             assert "УЧЕБНЫЙ ПРИМЕР" in page.locator(".case-card").inner_text()
             run_hash = page.url.split("#")[1]
@@ -237,6 +272,24 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
             assert page.locator("#theme-toggle").evaluate(
                 "node => getComputedStyle(node).animationName"
             ) == "none"
+
+            # A temporary transport error recovers without a manual page reload.
+            page.unroute("**/api/runs/progress-ui-case")
+            attempts = []
+
+            def unstable_run(route):
+                attempts.append(True)
+                if len(attempts) == 1:
+                    route.abort("connectionreset")
+                else:
+                    route.fulfill(json=fixture)
+
+            page.route("**/api/runs/progress-ui-case", unstable_run)
+            page.reload()
+            page.locator("#connection-status").wait_for(state="visible")
+            page.locator("#connection-status").wait_for(state="hidden", timeout=15000)
+            assert len(attempts) >= 2
+
             assert not errors
             browser.close()
     finally:
