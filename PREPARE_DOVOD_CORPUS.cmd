@@ -18,5 +18,11 @@ if errorlevel 1 (
   exit /b 2
 )
 ".venv\Scripts\python.exe" scripts\eval_pilot.py --acts data\corpus\pilot.json --out data\eval\pilot-acts.json
+if errorlevel 1 (
+  echo Оценка не выполнена. Проверьте отчет загрузки data\corpus\pilot.json.
+  pause
+  exit /b 2
+)
 echo Отчет оценки: data\eval\pilot-acts.json
 pause
+exit /b 0

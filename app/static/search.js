@@ -291,7 +291,7 @@ $('library-form').onsubmit = async event => {
           (r.limited ? 'Охват ограничен; запрошена одна страница.' : 'Полученная страница обработана.');
         for (const act of r.acts) {
           const card = el('article', undefined, 'case-act');
-          card.append(el('h3', act.number), el('p', [act.court, act.date, act.kind].filter(Boolean).join(' · '), 'run-meta'));
+          card.append(el('h3', act.number), el('p', [act.court, act.date && (act.date_kind === 'source_registration_or_publication' ? act.date + ' (дата источника)' : act.date), act.kind].filter(Boolean).join(' · '), 'run-meta'));
           const link = sourceLink('Открыть судебный акт ↗', act.file_url);
           if (link) card.append(link);
           const choose = el('button', 'Выбрать дело для загрузки', 'secondary');
