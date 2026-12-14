@@ -175,7 +175,15 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
             page.get_by_role("button", name="Полные сведения", exact=True).click()
             page.locator("#search-enabled").check()
             page.locator("#submit").click()
-            page.locator("#result .search-results").wait_for(timeout=20000)
+            try:
+                page.locator("#result .search-results").wait_for(timeout=20000)
+            except Exception as exc:
+                raise AssertionError({
+                    "browser_errors": errors,
+                    "alert": page.locator("#error").inner_text(),
+                    "connection": page.locator("#connection-status").inner_text(),
+                    "status": page.locator("#run-status").inner_text(),
+                }) from exc
             assert page.locator(".case-card").count() == 1
             assert "УЧЕБНЫЙ ПРИМЕР" in page.locator(".case-card").inner_text()
             run_hash = page.url.split("#")[1]

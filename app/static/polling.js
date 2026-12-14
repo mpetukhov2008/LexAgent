@@ -3,7 +3,8 @@
   "use strict";
   class RunPoller {
     constructor({refresh, onError = () => {}, onRecovered = () => {},
-      setTimer = setTimeout, clearTimer = clearTimeout, interval = 700, maxDelay = 10000}) {
+      setTimer = (fn, delay) => setTimeout(fn, delay),
+      clearTimer = timer => clearTimeout(timer), interval = 700, maxDelay = 10000}) {
       Object.assign(this, {refresh, onError, onRecovered, setTimer, clearTimer, interval, maxDelay});
       this.generation = 0;
       this.timer = null;
