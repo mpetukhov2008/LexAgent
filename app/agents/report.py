@@ -60,13 +60,14 @@ class ReportAgent:
                 return evidence_memo(
                     evidence, critique, "Записка с источниками готова. Выводы не сформированы.",
                     next((issue["message"] for issue in issues if not issue.get("evidence_ids")),
-                         "Проверенные фрагменты отсутствуют или их использование ограничено критиком."),
+                         "Нет проверенных фрагментов, разрешённых для выводов."),
                 )
             refs = {item["id"]: index for index, item in enumerate(verified.values(), 1)}
             by_ref = {index: identity for identity, index in refs.items()}
             grounded_findings = [
                 {"act_id": comparison["case_id"], "text": finding["text"],
-                 "relation": finding["relation"], "refs": [refs[i] for i in finding["evidence_ids"]]}
+                 "relation": finding["relation"],
+                 "refs": [refs[i] for i in finding["evidence_ids"]]}
                 for comparison in comparisons for finding in comparison.get("findings", [])
                 if finding.get("evidence_ids") and all(i in refs for i in finding["evidence_ids"])
             ]

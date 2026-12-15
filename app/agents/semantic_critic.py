@@ -306,13 +306,15 @@ class SemanticCritic:
                 sufficient=False,
             )
 
-    async def review_structured(self, request: ReviewRequest, baseline: ReviewResult) -> ReviewResult:
+    async def review_structured(
+        self, request: ReviewRequest, baseline: ReviewResult,
+    ) -> ReviewResult:
         """Verify page links locally, then ask for one bounded semantic assessment."""
         issues = list(baseline.issues)
         if not request.evidence:
             self.emit("stage_tool", {"stage": "critique", "tool": "verify_source_pages",
                                      "ok": False, "message": "Нет цитат для проверки"})
-            return baseline
+            return baseline.model_copy(update={"verdict": "insufficient"})
 
         pages = {(a.id, page.page): page.text for a in request.acts for page in a.pages}
         counts = Counter(e.id for e in request.evidence)
