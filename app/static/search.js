@@ -73,6 +73,18 @@ window.renderSearch = function renderSearch(container, search) {
     report.append(el('p', 'Ссылки проверены. Смысловую обоснованность выводов проверяет юрист.', 'hint'));
     section.append(report);
   }
+  if (search.report?.source_notes?.length && !search.report?.conclusions?.length) {
+    const notes = el('section', undefined, 'report-conclusions');
+    notes.append(el('h3', 'Ссылки на дословные фрагменты'));
+    for (const id of search.report.source_notes) {
+      notes.append(citation(id, evidence, () => revealEvidence()));
+    }
+    notes.append(el('p', 'Это материалы для проверки, а не выводы о споре.', 'hint'));
+    section.append(notes);
+  }
+  for (const reason of search.report?.missing_evidence || []) {
+    section.append(el('p', reason, 'hint'));
+  }
   if (!acts.length || coverage.remote_failed) {
     const actions = el('div', undefined, 'source-actions');
     actions.append(sourceLink('Банк решений ↗', 'https://ras.arbitr.ru/'), sourceLink('КАД ↗', 'https://kad.arbitr.ru/'));

@@ -86,7 +86,13 @@
     const headline = {idle: 'Шесть агентов. Одна задача.', queued: 'Исследование в очереди',
       completed: 'Материалы исследования готовы', needs_clarification: 'Нужно ваше уточнение',
       failed: 'Выполнение прервано', cancelled: 'Исследование остановлено'};
-    $('active-agent').textContent = view.running ? active.name : headline[view.status];
+    const partial = current?.result?.search;
+    const completion = view.status === 'completed' && partial?.status === 'partial'
+      ? (partial.report?.conclusions?.length
+        ? 'Предварительные выводы готовы'
+        : 'Материалы сохранены, выводы не сформированы')
+      : headline[view.status];
+    $('active-agent').textContent = view.running ? active.name : completion;
     $('agent-status-label').textContent = view.running ? 'СЕЙЧАС РАБОТАЕТ' : view.status === 'idle' ? 'ВАША КОМАНДА АГЕНТОВ' : view.status === 'completed' && current?.result?.search?.status === 'partial' ? 'ПРЕДВАРИТЕЛЬНЫЙ РЕЗУЛЬТАТ · ЕСТЬ ОГРАНИЧЕНИЯ' : 'СТАТУС ИССЛЕДОВАНИЯ';
     $('agent-orb').classList.toggle('working', view.running);
     $('agent-orb').dataset.stage = view.active || 'idle';
@@ -106,7 +112,7 @@
     for (const event of meaningful.reverse()) {
       const item = el('li'), detail = event.detail || {};
       const time = new Date(event.created_at * 1000).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
-      const text = toolWords[detail.tool] || detail.message || detail.reason || 'Выполняет этап';
+      const text = detail.message || toolWords[detail.tool] || detail.reason || 'Выполняет этап';
       item.append(el('time', time), el('span', text), el('small', agentById[eventStage(event)].label));
       $('activity-feed').append(item);
     }

@@ -4,6 +4,7 @@ import time
 import uuid
 
 from app.agent import AgentError, IntakeAgent
+from app.agents.report import evidence_memo
 from app.agents.semantic_critic import SemanticCritic
 from app.agents.tool_research import ResearchAgent
 from app.budget import BudgetedProvider
@@ -96,14 +97,17 @@ class Worker:
                                         (time.monotonic() - started)),
                         )
                     except (AgentError, asyncio.TimeoutError) as exc:
+                        partial = state["pipeline"]
+                        detail = str(exc) or "Превышен лимит времени поиска"
                         result["search"] = {
-                            **state["pipeline"],
+                            **partial,
+                            "cases": partial.get("cases", partial.get("candidates", [])),
                             "status": "partial",
-                            "warnings": [str(exc) or "Превышен лимит времени поиска"],
-                            "report": {
-                                "summary": "Поиск завершён частично. Исходная карточка сохранена.",
-                                "next_steps": ["Проверьте доступ к API и повторите исследование."],
-                            },
+                            "warnings": list(dict.fromkeys([*partial.get("warnings", []), detail])),
+                            "report": partial.get("report") or evidence_memo(
+                                partial.get("evidence", []), partial.get("critique", {}),
+                                "Собранные материалы сохранены. Отчёт не завершён.", detail,
+                            ),
                         }
                     result["handoff"] = {
                         "next_agent": "search_planner",

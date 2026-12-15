@@ -56,7 +56,7 @@ async def main():
     ).model_dump()
     if not settings.yandex_ready:
         raise SystemExit("YandexGPT Pro 5.1 is not configured in .env")
-    payload.update(mode="yandex", consent_to_yandex=True)
+    payload.update(mode="yandex", consent_to_yandex=True, documents=[])
     events, budget = [], {}
 
     def emit(kind, detail):
@@ -89,7 +89,8 @@ async def main():
                     "events": events, "execution_budget": budget}, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    if not result.get("evidence") or not result.get("comparisons") or "critique" not in result:
+    if (not result.get("evidence") or not result.get("comparisons")
+            or "critique" not in result or not (result.get("report") or {}).get("summary")):
         raise SystemExit("Not all stages reached; review data/yandex-pipeline-smoke.json")
     print("YandexGPT pipeline reached all stages on synthetic input; legal quality not measured.")
 

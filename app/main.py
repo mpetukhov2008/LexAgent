@@ -87,7 +87,7 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
                 await task
 
     app = FastAPI(
-        title="Довод — исследование судебной практики", version="0.7.0", lifespan=lifespan
+        title="Довод — исследование судебной практики", version="0.7.1", lifespan=lifespan
     )
     app.state.store = store
     app.state.settings = settings

@@ -112,7 +112,7 @@ def test_limited_steps_and_offset():
 @pytest.mark.parametrize("native", [False, True])
 def test_pipeline_research_hook_checkpoints_and_resume_without_repeating_research(native):
     acts = ACTS[:1]
-    expected, _ = normalize_evidence(record()["items"], acts)
+    expected, _ = normalize_evidence(record(quote=TEXT if native else QUOTE)["items"], acts)
     eid = expected[0]["id"]
 
     class Source:
@@ -134,11 +134,22 @@ def test_pipeline_research_hook_checkpoints_and_resume_without_repeating_researc
         ("get_verified_materials", {}), ("finish_report", {}),
     ]
     if native:
-        queue = iter(steps)
+        queue = iter(steps[:2] + steps[6:-2])
 
         def handler(request):
             body = json.loads(request.content)
             assert body["model"] == "gpt://folder/yandexgpt-5.1"
+            if "response_format" in body:
+                schema = body["response_format"]["json_schema"]["name"]
+                if schema == "research_fragment_selection":
+                    value = {"items": [{"fragment_id": "f1", "category": "facts"}]}
+                else:
+                    assert schema == "grounded_report"
+                    value = {"conclusions": [{"text": "Учебный вывод с точной ссылкой",
+                                              "evidence_ids": [eid]}]}
+                return httpx.Response(200, json={"choices": [{"message": {
+                    "role": "assistant", "content": json.dumps(value),
+                }}]})
             name, args = next(queue)
             assert name in {tool["function"]["name"] for tool in body["tools"]}
             return httpx.Response(200, json={"choices": [{"message": {
@@ -170,7 +181,9 @@ def test_pipeline_research_hook_checkpoints_and_resume_without_repeating_researc
     assert "external_research" in state and any("external_research" in x for x in saved)
     assert any("все доступные страницы" in limit for limit in first["limits"])
     assert len([e for e in events if e[0] == "stage_tool" and
-                e[1].get("tool") == "record_evidence"]) == 1
+                e[1].get("tool") == (
+                    "select_exact_fragments" if native else "record_evidence"
+                )]) == 1
 
 
 def test_full_research_defaults_on_and_can_be_disabled(monkeypatch):

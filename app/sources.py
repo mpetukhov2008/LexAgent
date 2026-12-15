@@ -133,7 +133,15 @@ class ParserClient:
             self._save_budget()
             retry_after = 0
             try:
-                return await self._request_once(endpoint, params, target)
+                return await asyncio.wait_for(
+                    self._request_once(endpoint, params, target),
+                    timeout=self.settings.source_request_deadline,
+                )
+            except asyncio.TimeoutError:
+                if attempt + 1 >= self.settings.source_attempts:
+                    raise AgentError(
+                        "Истёк лимит времени обращения к судебному источнику"
+                    ) from None
             except TransientSourceError as exc:
                 retry_after = exc.retry_after
                 if attempt + 1 >= self.settings.source_attempts:
@@ -145,7 +153,8 @@ class ParserClient:
     async def _request_once(self, endpoint, params, target):
         try:
             async with httpx.AsyncClient(
-                timeout=75, transport=self.transport, follow_redirects=False
+                timeout=self.settings.source_timeout, transport=self.transport,
+                follow_redirects=False
             ) as client:
                 async with client.stream(
                     "GET",

@@ -1,0 +1,32 @@
+name: Live acceptance (manual, uses API quota)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  optional-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      YANDEX_API_KEY: ${{ secrets.YANDEX_API_KEY }}
+      YANDEX_FOLDER_ID: ${{ secrets.YANDEX_FOLDER_ID }}
+      PARSER_API_KEY: ${{ secrets.PARSER_API_KEY }}
+      ENABLE_YANDEX: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Require all three configured values
+        shell: bash
+        run: |
+          if [[ -z "$YANDEX_API_KEY" || -z "$YANDEX_FOLDER_ID" || -z "$PARSER_API_KEY" ]]; then
+            echo "Configure YANDEX_API_KEY, YANDEX_FOLDER_ID and PARSER_API_KEY in Actions Secrets."
+            exit 1
+          fi
+      - name: Install runtime dependencies
+        run: python -m pip install -r requirements.lock.txt
+      - name: Check external service connections
+        run: python scripts/check_connections.py
+      - name: Run Yandex pipeline on synthetic material
+        run: python scripts/live_pipeline_smoke.py

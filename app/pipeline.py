@@ -12,7 +12,7 @@ from pydantic import Field, ValidationError
 
 from app.agent import AgentError, YandexProvider
 from app.agents.comparison import ComparisonAgent
-from app.agents.report import ReportAgent
+from app.agents.report import ReportAgent, evidence_memo
 from app.contracts import (
     CONTRACT_VERSION,
     Evidence,
@@ -247,7 +247,8 @@ class SearchPipeline:
         plan = await phase(
             "search",
             "Составь основной и до 3 дополнительных тематических запросов в queries. "
-            "Не включай персональные данные. Используй объект нарушения и площадку.",
+            "Не включай персональные данные. Ищи споры о нарушении исключительных прав "
+            "на контент, а не технические правила оформления карточек площадки.",
             {
                 "fields": {
                     k: [f["value"] for f in intake["fields"][k]] for k in ("platform", "object")
@@ -266,11 +267,17 @@ class SearchPipeline:
                 intake, query, payload["mode"] != "demo", emit, plan.get("queries"),
             )
             warnings.extend(w for w in source_warnings if w not in warnings)
+            state["candidates"] = cases
+            persist("coverage", coverage)
             cases = await ResearchService(self.source, self.library, self.settings, emit).prepare(
                 cases, coverage, online=payload["mode"] != "demo",
             )
-            warnings.extend(f"{c['number']}: {c['read_error']}"
-                            for c in cases if c.get("read_error"))
+            if coverage.get("history_unavailable") or coverage.get("history_skipped_count"):
+                warnings.append("История инстанций получена не для всех дел")
+            limited = sum(bool(c.get("read_error")) for c in cases)
+            if limited:
+                warnings.append(f"Актов без доступного текста после отбора: {limited}")
+            state.pop("candidates", None)
             persist("coverage", coverage)
             persist("cases", cases)
         cases = state["cases"]
@@ -356,7 +363,9 @@ class SearchPipeline:
             warnings.append(f"Отброшены неподтверждённые цитаты: {rejected}")
         case_records, judicial_acts = registry(cases)
         state.update(contract_version=CONTRACT_VERSION, case_records=case_records,
-                     judicial_acts=judicial_acts)
+                     judicial_acts=judicial_acts, evidence=evidence)
+        if checkpoint:
+            checkpoint(state)
 
         async def additional_research(act_id, page, question):
             if not self.research_agent:
@@ -405,7 +414,10 @@ class SearchPipeline:
             actions["research"] = actions.get("research", 0) + 1
             if checkpoint:
                 checkpoint(state)
-            added = await additional_research(args["act_id"], args["page"], args["question"])
+            try:
+                added = await additional_research(args["act_id"], args["page"], args["question"])
+            except AgentError:
+                return {"available": False, "limitation": "Повторное исследование не завершено"}
             refresh_materials()
             return {"evidence": added, "acts": state["judicial_acts"]}
 
@@ -447,12 +459,19 @@ class SearchPipeline:
         if isinstance(self.critic_agent, SemanticCritic):
             self.critic_agent.counterexamples = critic_counterexamples
             self.critic_agent.research_page = critic_research
+        async def optional_research(act_id, page, question):
+            try:
+                return await additional_research(act_id, page, question)
+            except AgentError:
+                warnings.append("Дополнительное исследование не завершено; цитаты сохранены")
+                return []
+
         if "comparison" not in state:
             emit("stage_start", {"stage": "comparison", "message": "Сопоставление материалов"})
             ranking = await ComparisonAgent(self.provider).run(
                 {"fields": intake["fields"], "role": payload.get("role", "unknown")},
                 context_cases, evidence, emit,
-                request_research=additional_research if self.research_agent else None,
+                request_research=optional_research if self.research_agent else None,
             ) if online else {"comparisons": [{
                 "case_id": c["id"], "relevance": "unknown", "perspective": "unknown",
                 "similarities": "Найдено текстовое совпадение",
@@ -467,6 +486,9 @@ class SearchPipeline:
         for comparison in comparisons:
             if comparison["case_id"] not in cited_ids:
                 comparison["relevance"] = "unknown"
+        state["comparisons"] = comparisons
+        if checkpoint:
+            checkpoint(state)
         critique = await phase(
             "critique",
             "Проверь применимость и логическую связь выводов с цитатами. "
@@ -514,7 +536,7 @@ class SearchPipeline:
                         {"fields": intake["fields"], "role": payload.get("role", "unknown")},
                         context_cases, evidence, emit,
                         feedback=[issue.model_dump() for issue in review.issues],
-                        request_research=additional_research if self.research_agent else None,
+                        request_research=optional_research if self.research_agent else None,
                     )
                     persist("comparison_revision", revised)
                 comparisons = state["comparison_revision"]["comparisons"]
@@ -549,11 +571,17 @@ class SearchPipeline:
                                 "автоматическое исправление сравнений не закрывает эти замечания")
         # Baseline cannot establish completeness or procedural finality.
         critique["sufficient"] = False
+        state.update(critique=critique, comparisons=comparisons, evidence=evidence)
+        if checkpoint:
+            checkpoint(state)
         if "report" not in state:
             emit("stage_start", {"stage": "report", "message": "Подготовка записки с источниками"})
             report = await ReportAgent(self.provider).run(
                 intake["fields"], comparisons, evidence, critique, emit,
-            ) if online and evidence else {
+            ) if online and evidence else evidence_memo(
+                evidence, critique, "Подборка сохранена. Выводы не сформированы.",
+                "Не удалось подтвердить текстовые фрагменты для вывода.",
+            ) if online else {
                 "summary": "Локальная подборка готова. Юридическое сопоставление "
                            "в демонстрационном режиме не выполняется.",
                 "conclusions": [], "missing_evidence": [],
@@ -562,12 +590,6 @@ class SearchPipeline:
             }
             persist("report", report)
         report = state["report"]
-        if not evidence:
-            report = {
-                "summary": "Акты получены, но подтверждённые фрагменты для сравнения не выбраны. "
-                "Вывод о применимости практики не сформирован.",
-                "next_steps": ["Изучите тексты актов и уточните поисковую формулировку."],
-            }
         state.update(
             query=query,
             status="partial",
@@ -577,7 +599,8 @@ class SearchPipeline:
             critique=critique,
             limits=[
                 "Постраничная выдача ограничена бюджетом; полнота внешней базы неизвестна.",
-                ("Исследователь получает все доступные страницы; чтение ограничено бюджетом."
+                ("Исследователь получает все доступные страницы; "
+                 "чтение и отбор цитат ограничены бюджетом."
                  if self.research_agent else
                  "Базовый путь: первые 2 и последние 2 страницы; середина может отсутствовать."),
                 "История — снимок опубликованных источников, не доказательство окончательности.",
