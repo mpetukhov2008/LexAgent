@@ -46,9 +46,10 @@ def test_smoke_starts_and_stops_real_local_server(tmp_path):
     assert (tmp_path / "zip.sqlite3").exists()
 
 
-def test_zip_readme_copy_and_bootstrap_manifest():
-    assert (ROOT / "README.md").read_text(encoding="utf-8") == (
-        ROOT / "README.txt").read_text(encoding="utf-8")
+def test_zip_has_start_guide_and_bootstrap_manifest():
+    guide = (ROOT / "START_HERE.txt").read_text(encoding="utf-8")
+    assert "START_DOVOD.cmd" in guide and "README.md" in guide
+    assert (ROOT / "README.md").is_file()
     manifest = json.loads((ROOT / "scripts/windows-python.json").read_text(encoding="utf-8"))
     assert manifest["version"] == "3.14.10"
     assert len(manifest["sha256"]) == 64
