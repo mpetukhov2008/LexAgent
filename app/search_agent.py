@@ -1,5 +1,6 @@
 """Bounded multi-query retrieval and fusion before selecting research material."""
 
+import asyncio
 import math
 import re
 
@@ -138,7 +139,7 @@ class SearchAgent:
                 entry["local_count"] = len(rows)
             if online:
                 try:
-                    rows, coverage = await self.source.search(query)
+                    rows, coverage = await asyncio.wait_for(self.source.search(query), timeout=24)
                     batches.append(("external", query, rows))
                     entry.update(remote_count=len(rows), coverage=coverage)
                     if coverage.get("partial_failure"):
@@ -148,11 +149,11 @@ class SearchAgent:
                           not coverage.get("pagination_complete", True)):
                         warnings.append("Выдача источника ограничена числом загруженных страниц")
                     remote_ok += 1
-                except AgentError as exc:
+                except (AgentError, asyncio.TimeoutError) as exc:
                     remote_failed = True
-                    entry["error"] = str(exc)
-                    if str(exc) not in warnings:
-                        warnings.append(str(exc))
+                    entry["error"] = str(exc) or "Превышено время поиска по запросу"
+                    if entry["error"] not in warnings:
+                        warnings.append(entry["error"])
             journal.append(entry)
             # Do not repeatedly spend calls on rejected credentials or an unavailable source.
             if remote_failed and not remote_ok:

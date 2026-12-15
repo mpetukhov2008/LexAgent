@@ -1,5 +1,6 @@
 """Source history and document hydration, separate from model reasoning."""
 
+import asyncio
 import re
 from datetime import datetime, timezone
 
@@ -15,11 +16,23 @@ class ResearchService:
         acts = {a.get("file_url") or a["id"]: a for a in candidates}
         histories = {}
         if online and hasattr(self.source, "get_case_history"):
-            for number in dict.fromkeys(a["number"] for a in candidates):
-                if not re.fullmatch(r"[АA]\d{1,3}-\d{1,8}/\d{4}", number):
-                    continue
+            numbers = [n for n in dict.fromkeys(a["number"] for a in candidates)
+                       if re.fullmatch(r"[АA]\d{1,3}-\d{1,8}/\d{4}", n)]
+            coverage["history_skipped_count"] = max(
+                0, len(numbers) - self.settings.history_case_limit
+            )
+            for number in numbers[:self.settings.history_case_limit]:
                 self.emit("source_history", {"stage": "research", "message": number})
-                siblings, history = await self.source.get_case_history(number)
+                try:
+                    siblings, history = await asyncio.wait_for(
+                        self.source.get_case_history(number),
+                        timeout=self.settings.history_case_timeout,
+                    )
+                except (AgentError, asyncio.TimeoutError):
+                    coverage.setdefault("history_unavailable", []).append(number)
+                    self.emit("source_limited", {"stage": "research",
+                                               "message": f"{number}: история не получена"})
+                    continue
                 histories[history["number"]] = history
                 for act in siblings:
                     key = act["file_url"]
@@ -63,9 +76,19 @@ class ResearchService:
                 remaining.append(act)
         selected = (preferred + remaining)[: self.settings.research_acts]
         aliases = {}
+        hydrated = 0
         for act in selected:
             old = act["id"]
-            await self.hydrate(act)
+            if not act.get("pages"):
+                if not online or hydrated >= self.settings.hydrate_limit:
+                    act["read_error"] = (
+                        "Оригинал ещё не загружен: лимит документов этапа"
+                        if online else "Внешняя загрузка в учебном режиме не выполняется"
+                    )
+                    continue
+                hydrated += 1
+            if online:
+                await self.hydrate(act)
             aliases[old] = act["id"]
         for act in acts.values():
             act.setdefault("court", "Не указан")
@@ -84,8 +107,10 @@ class ResearchService:
                 link["from_act_id"] = aliases.get(link["from_act_id"], link["from_act_id"])
                 link["to_act_id"] = aliases.get(link["to_act_id"], link["to_act_id"])
         coverage["case_histories"] = histories
-        coverage["history_complete"] = bool(histories) and all(
-            h["history_complete"] for h in histories.values()
+        coverage["history_complete"] = (
+            bool(histories) and not coverage.get("history_unavailable")
+            and not coverage.get("history_skipped_count")
+            and all(h["history_complete"] for h in histories.values())
         )
         coverage["history_scope"] = "published_sources_snapshot_not_legal_finality"
         return result
@@ -126,11 +151,13 @@ class ResearchService:
             return
         try:
             self.emit("source_read", {"stage": "research", "message": act["number"]})
-            act["pages"] = await self.source.read_act(act)
+            act["pages"] = await asyncio.wait_for(
+                self.source.read_act(act), timeout=self.settings.hydrate_timeout
+            )
             if self.library:
                 self.library.save(act)
             act.pop("read_error", None)
-        except AgentError as exc:
-            act["read_error"] = str(exc)
+        except (AgentError, asyncio.TimeoutError) as exc:
+            act["read_error"] = str(exc) or "Превышено время загрузки или чтения акта"
             if act.get("document_sha256") and self.library:
                 self.library.save(act)

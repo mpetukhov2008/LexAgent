@@ -36,7 +36,13 @@ class Settings:
     enable_semantic_critic: bool = True
     source_max_calls: int = 40
     source_max_pages: int = 3
-    source_attempts: int = 3
+    source_attempts: int = 2
+    source_timeout: int = 12
+    source_request_deadline: int = 25
+    history_case_limit: int = 2
+    history_case_timeout: int = 12
+    hydrate_timeout: int = 18
+    hydrate_limit: int = 3
     source_backoff: float = 0.5
     history_max_acts: int = 100
     history_max_pages: int = 10
