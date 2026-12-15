@@ -31,7 +31,8 @@ class Settings:
     run_timeout: int = 600
     total_model_calls: int = 80
     search_queries: int = 3
-    research_acts: int = 8
+    research_acts: int = 8  # manual import limit
+    analysis_act_limit: int = 4
     enable_tool_research: bool = True
     enable_semantic_critic: bool = True
     source_max_calls: int = 40

@@ -199,6 +199,7 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
             "limits": {
                 "source_calls": settings.source_max_calls,
                 "research_acts": settings.research_acts,
+                "analysis_acts": settings.analysis_act_limit,
                 "model_calls": settings.total_model_calls,
             },
             "research_extension": research_agent is not None,

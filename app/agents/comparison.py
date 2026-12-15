@@ -2,7 +2,7 @@
 
 from pydantic import Field
 
-from app.agents.runtime import tool_loop
+from app.agents.runtime import ToolStepLimit, tool_loop
 from app.contracts import ComparisonResult
 from app.schemas import Empty, StrictModel
 
@@ -92,18 +92,29 @@ class ComparisonAgent:
                 raise ValueError("Обработайте все представленные акты, включая неприменимые")
             return {"_finished": True, "comparisons": list(results.values())}
 
-        return await tool_loop(self.provider,
-            "Ты сопоставляешь судебные акты с карточкой клиента. Сначала inspect_cases, "
-            "затем read_evidence, record_comparisons и finish_comparison. Если контекст "
-            "неполный, запроси страницу через request_research (не более 2 раз). Для каждого "
-            "существенного совпадения/отличия укажи dimension, relation, text и evidence_ids. "
-            "Известное о клиенте бери только из client_fields. Довод стороны не является "
-            "выводом суда. При недостатке информации ставь unknown. Не считай исход дела "
-            "достаточным для аналогии. favorable/unfavorable оценивай относительно позиции "
-            "клиента; при неясной стороне выбирай unknown. Не вычисляй проценты выигрыша.",
-            {"inspect_cases": (Empty, "Прочитать факты клиента, акты и индекс доказательств"),
-             "read_evidence": (ReadEvidence, "Прочитать точные цитаты по ID"),
-             "request_research": (RequestResearch, "Запросить дополнительную страницу"),
-             "record_comparisons": (RecordComparisons, "Сохранить сравнения с доказательствами"),
-             "finish_comparison": (Empty, "Завершить после обработки всех актов")},
-            handle, emit, "comparison")
+        try:
+            return await tool_loop(self.provider,
+                "Ты сопоставляешь судебные акты с карточкой клиента. Сначала inspect_cases, "
+                "затем прочитай нужные цитаты одним read_evidence и сохрани пакет сравнений. "
+                "Не повторяй чтение без новых данных. Затем finish_comparison. Если контекст "
+                "неполный, запроси страницу через request_research (не более 2 раз). Для каждого "
+                "существенного совпадения/отличия укажи dimension, relation, text и evidence_ids. "
+                "Известное о клиенте бери только из client_fields. Довод стороны не является "
+                "выводом суда. При недостатке информации ставь unknown. Не считай исход дела "
+                "достаточным для аналогии. favorable/unfavorable оценивай относительно позиции "
+                "клиента; при неясной стороне выбирай unknown. Не вычисляй проценты выигрыша.",
+                {"inspect_cases": (Empty, "Прочитать факты клиента, акты и индекс доказательств"),
+                 "read_evidence": (ReadEvidence, "Прочитать точные цитаты по ID"),
+                 "request_research": (RequestResearch, "Запросить дополнительную страницу"),
+                 "record_comparisons": (
+                     RecordComparisons, "Сохранить сравнения с доказательствами"
+                 ),
+                 "finish_comparison": (Empty, "Завершить после обработки всех актов")},
+                handle, emit, "comparison")
+        except ToolStepLimit:
+            # Only results validated above survive. Unprocessed acts are not assessed.
+            missing = sorted(case_ids - results.keys())
+            emit("stage_tool", {"stage": "comparison", "tool": "step_limit",
+                                "ok": False, "message": "Сохранено частичное сравнение"})
+            return {"comparisons": list(results.values()), "incomplete": True,
+                    "unassessed_act_ids": missing}
