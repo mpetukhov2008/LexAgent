@@ -8,6 +8,10 @@ from pydantic import ValidationError
 from app.agent import AgentError, inline_schema, supports_structured
 
 
+class ToolStepLimit(AgentError):
+    """An agent used all allotted steps without a final action."""
+
+
 async def tool_loop(provider, instruction, tools, handle, emit, stage, max_steps=24):
     messages = [
         {"role": "system", "content": instruction +
@@ -87,4 +91,4 @@ async def tool_loop(provider, instruction, tools, handle, emit, stage, max_steps
         else:
             messages.extend([message, {"role": "tool", "tool_call_id": call["id"],
                                        "content": encoded}])
-    raise AgentError(f"{stage}: исчерпан лимит действий")
+    raise ToolStepLimit(f"{stage}: исчерпан лимит действий")

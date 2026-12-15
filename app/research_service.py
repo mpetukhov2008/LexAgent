@@ -12,7 +12,8 @@ class ResearchService:
     def __init__(self, source, library, settings, emit):
         self.source, self.library, self.settings, self.emit = source, library, settings, emit
 
-    async def prepare(self, candidates, coverage, online=True):
+    async def prepare(self, candidates, coverage, online=True, *, act_limit=None):
+        limit = self.settings.analysis_act_limit if act_limit is None else act_limit
         acts = {a.get("file_url") or a["id"]: a for a in candidates}
         histories = {}
         if online and hasattr(self.source, "get_case_history"):
@@ -74,7 +75,9 @@ class ResearchService:
                 seen.add(group)
             else:
                 remaining.append(act)
-        selected = (preferred + remaining)[: self.settings.research_acts]
+        selected = (preferred + remaining)[:limit]
+        coverage["analysis_act_limit"] = limit
+        coverage["analysis_omitted_acts"] = max(0, len(acts) - len(selected))
         aliases = {}
         hydrated = 0
         for act in selected:
@@ -90,13 +93,10 @@ class ResearchService:
             if online:
                 await self.hydrate(act)
             aliases[old] = act["id"]
-        for act in acts.values():
+        result, unique = [], set()
+        for act in selected:
             act.setdefault("court", "Не указан")
             act.setdefault("appeal_status", "Не проверен")
-            if act not in selected and not act.get("pages"):
-                act["read_error"] = "Оригинал ещё не загружен: лимит документов этапа"
-        result, unique = [], set()
-        for act in acts.values():
             identity = act.get("document_sha256") or act["id"]
             if identity not in unique:
                 unique.add(identity)

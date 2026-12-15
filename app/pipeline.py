@@ -261,7 +261,7 @@ class SearchPipeline:
         if "cases" not in state:
             search_agent = SearchAgent(
                 self.source, self.library, self.settings.search_queries,
-                self.settings.research_acts,
+                self.settings.analysis_act_limit,
             )
             cases, coverage, source_warnings = await search_agent.run(
                 intake, query, payload["mode"] != "demo", emit, plan.get("queries"),
@@ -274,6 +274,10 @@ class SearchPipeline:
             )
             if coverage.get("history_unavailable") or coverage.get("history_skipped_count"):
                 warnings.append("История инстанций получена не для всех дел")
+            if (coverage.get("analysis_omitted_acts")
+                    or coverage.get("candidate_acts", 0) > self.settings.analysis_act_limit):
+                warnings.append(f"В автоматический разбор отобрано не более "
+                                f"{self.settings.analysis_act_limit} актов")
             limited = sum(bool(c.get("read_error")) for c in cases)
             if limited:
                 warnings.append(f"Актов без доступного текста после отбора: {limited}")
@@ -281,7 +285,7 @@ class SearchPipeline:
             persist("coverage", coverage)
             persist("cases", cases)
         cases = state["cases"]
-        readable = [c for c in cases if c["pages"]]
+        readable = [c for c in cases if c["pages"]][:self.settings.analysis_act_limit]
         if not readable:
             local_only = payload["mode"] == "demo"
             if local_only:
@@ -423,19 +427,20 @@ class SearchPipeline:
 
         async def critic_counterexamples(args):
             actions = state.setdefault("critic_actions", {})
-            if actions.get("search", 0) >= 1 or not online:
-                return {"available": False, "limitation": "Лимит поиска контрпримеров"}
+            slots = self.settings.analysis_act_limit - len(cases)
+            if actions.get("search", 0) >= 1 or not online or slots <= 0:
+                return {"available": False, "limitation": "Лимит актов для поиска контрпримеров"}
             actions["search"] = 1
             if checkpoint:
                 checkpoint(state)
             emit("revision_requested", {"stage": "search",
                                          "message": "Критик запросил противоположную практику"})
             candidates, counter_coverage, notes = await SearchAgent(
-                self.source, self.library, max_queries=1, max_acts=3,
+                self.source, self.library, max_queries=1, max_acts=slots,
             ).run(intake, counterexample_query(intake, args["query"]), True, emit)
             candidates = await ResearchService(
                 self.source, self.library, self.settings, emit,
-            ).prepare(candidates, counter_coverage)
+            ).prepare(candidates, counter_coverage, act_limit=slots)
             state["coverage"]["counterexample_search"] = counter_coverage
             warnings.extend(notes)
             known_acts = {c["id"] for c in cases}
@@ -480,6 +485,12 @@ class SearchPipeline:
             } for c in readable]}
             persist("comparison", ranking)
         ranking = state["comparison"]
+        if ranking.get("incomplete"):
+            state["coverage"]["comparison_incomplete"] = True
+            state["coverage"]["unassessed_act_ids"] = ranking.get("unassessed_act_ids", [])
+            note = "Лимит сравнения исчерпан; критику переданы проверенные материалы"
+            if note not in warnings:
+                warnings.append(note)
         valid_ids = {c["id"] for c in readable}
         comparisons = [item for item in ranking["comparisons"] if item["case_id"] in valid_ids]
         cited_ids = {item["case_id"] for item in evidence}
@@ -539,7 +550,12 @@ class SearchPipeline:
                         request_research=optional_research if self.research_agent else None,
                     )
                     persist("comparison_revision", revised)
-                comparisons = state["comparison_revision"]["comparisons"]
+                revision = state["comparison_revision"]
+                if revision.get("incomplete"):
+                    state["coverage"]["comparison_incomplete"] = True
+                    state["coverage"]["unassessed_act_ids"] = revision.get("unassessed_act_ids", [])
+                    warnings.append("Повторное сравнение завершено частично")
+                comparisons = revision["comparisons"]
                 if "external_review_final" not in state:
                     emit("stage_start", {"stage": "critique",
                                          "message": "Критик повторно проверяет исправления"})

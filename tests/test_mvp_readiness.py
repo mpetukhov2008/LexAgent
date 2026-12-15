@@ -101,3 +101,82 @@ def test_slow_history_does_not_prevent_reading_the_original():
     assert coverage["history_unavailable"] == ["А27-1/2022"]
     assert coverage["history_skipped_count"] == 1
     assert result[0]["pages"] and not result[1]["pages"]
+
+
+def test_case_history_does_not_expand_the_four_act_shortlist():
+    def act(i):
+        return {"id": str(i), "number": "А27-1/2022", "file_url": f"https://example.test/{i}",
+                "pages": [{"page": 1, "text": "Учебный текст судебного акта."}]}
+
+    class Source:
+        async def get_case_history(self, number):
+            siblings = [act(i) for i in range(1, 21)]
+            return siblings, {
+                "number": number, "history_complete": True, "scope": "test", "checked_at": "",
+                "legal_finality_verified": False, "truncated": False, "links": [],
+                "act_ids": [a["id"] for a in siblings],
+            }
+
+    coverage = {}
+    settings = Settings()
+    service = ResearchService(Source(), None, settings, lambda *_: None)
+    prepared = asyncio.run(service.prepare([act(0)], coverage))
+    assert len(prepared) == settings.analysis_act_limit == 4
+    assert settings.research_acts == 8
+    assert coverage["analysis_omitted_acts"] == 17
+
+
+def test_comparison_step_limit_preserves_verified_results_and_reaches_critic(monkeypatch):
+    from app.agents import comparison
+    from app.agents.runtime import ToolStepLimit
+    from app.contracts import ResearchResponse, ReviewResult
+    from app.pipeline import SearchPipeline
+    from tests.test_roles_v2 import Script, material
+
+    acts, evidence = material()
+    identity = evidence[0]["id"]
+
+    async def exhausted(provider, instruction, tools, handle, emit, stage):
+        await handle("inspect_cases", tools["inspect_cases"][0]())
+        await handle("read_evidence", tools["read_evidence"][0](evidence_ids=[identity]))
+        await handle("record_comparisons", tools["record_comparisons"][0](comparisons=[{
+            "case_id": acts[0]["id"], "findings": [{
+                "dimension": "placement", "relation": "similarity",
+                "text": "Учебное совпадение", "evidence_ids": [identity],
+            }],
+        }]))
+        raise ToolStepLimit("comparison: исчерпан лимит действий")
+
+    class Source:
+        async def search(self, query):
+            return acts, {"source": "synthetic"}
+
+    class Research:
+        async def research(self, request):
+            return ResearchResponse(evidence=evidence)
+
+    class Critic:
+        async def review(self, request):
+            assert request.coverage["comparison_incomplete"]
+            assert request.comparisons[0].findings[0].evidence_ids == [identity]
+            return ReviewResult(verdict="insufficient")
+
+    monkeypatch.setattr(comparison, "tool_loop", exhausted)
+    provider = Script([
+        ("inspect_context", {}),
+        ("submit_result", {"query": "Ozon фотографии", "rationale": "Учебный сценарий"}),
+        ("get_verified_materials", {}), ("finish_report", {}),
+    ])
+
+    async def run():
+        payload = sample()
+        intake = await IntakeAgent(payload, Settings()).run(lambda *_: None)
+        payload["mode"] = "yandex"
+        return await SearchPipeline(Settings(), source=Source(), provider=provider,
+                                    research_agent=Research(), critic_agent=Critic()).run(
+            payload, intake, lambda *_: None
+        )
+
+    result = asyncio.run(run())
+    assert result["critique"]["verdict"] == "insufficient"
+    assert result["comparisons"] and result["evidence"]
