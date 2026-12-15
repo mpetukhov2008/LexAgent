@@ -1,6 +1,8 @@
 import asyncio
+import json
 
-from app.agent import AgentError, IntakeAgent
+from app.agent import AgentError, IntakeAgent, YandexProvider
+from app.agents.report import ReportAgent
 from app.agents.semantic_critic import SemanticCritic
 from app.config import Settings
 from app.contracts import ResearchResponse, ReviewRequest, normalize_evidence, registry
@@ -221,3 +223,101 @@ def test_actual_counterexample_search_is_bounded_recompared_and_checkpointed():
     assert len(first["evidence"]) == len(resumed["evidence"]) == 2
     assert len(first["comparisons"]) == 2 and first["report"]["conclusions"]
     assert state["external_review"]["verdict"] == "revise"
+
+
+class StructuredScript(YandexProvider):
+    def __init__(self, *responses):
+        self.responses = iter(responses)
+        self.calls = []
+
+    async def choose(self, messages, schema):
+        self.calls.append((schema["name"], json.loads(messages[1]["content"])))
+        result = next(self.responses)
+        return {"content": json.dumps(result)}, {}
+
+
+def test_yandex_critic_checks_pages_without_redundant_tool_calls():
+    value = request()
+    value.coverage.update(history_complete=False, comparison_incomplete=True)
+    provider = StructuredScript({"issues": [], "concerns": ["История неполная"]})
+    result = asyncio.run(SemanticCritic(provider).review(value))
+    assert result.verdict == "acceptable" and not result.sufficient
+    assert len(provider.calls) == 1
+    name, context = provider.calls[0]
+    assert name == "grounded_critic"
+    quote = context["quotes"][0]
+    assert quote["quote"] == value.evidence[0].quote and quote["page"] == 1
+    assert quote["quote"] in quote["context"]
+    assert context["comparisons"][0]["findings"][0]["refs"] == [1]
+    assert context["comparison_incomplete"]
+    assert all(not issue.blocking for issue in result.issues)
+
+
+def test_yandex_critic_empty_or_mismatched_citations_do_not_call_model():
+    empty = request()
+    empty.evidence = []
+    mismatch = request()
+    mismatch.evidence[0].page = 2
+    for value, reason in [(empty, "no_evidence"), (mismatch, "semantic_quote_mismatch")]:
+        provider = StructuredScript()
+        result = asyncio.run(SemanticCritic(provider).review(value))
+        assert not provider.calls and not result.sufficient
+        assert any(i.id.startswith(reason) and i.blocking for i in result.issues)
+
+
+def test_yandex_critic_repairs_bad_reference_once_and_restores_real_id():
+    value = request()
+    issue = {
+        "reason": "missing_distinction", "target": "comparison",
+        "message": "Сопоставление не учитывает различие обстоятельств.",
+        "blocking": True,
+    }
+    provider = StructuredScript(
+        {"issues": [{**issue, "refs": [99]}], "concerns": []},
+        {"issues": [{**issue, "refs": [1]}], "concerns": []},
+    )
+    result = asyncio.run(SemanticCritic(provider).review(value))
+    assert len(provider.calls) == 2 and result.verdict == "revise"
+    assert result.issues[0].evidence_ids == [value.evidence[0].id]
+
+
+def test_yandex_critic_invalid_review_keeps_sources_but_blocks_report():
+    value = request()
+    malformed = {"issues": [{"reason": "bad"}], "concerns": []}
+    provider = StructuredScript(malformed, malformed)
+
+    async def run():
+        review = await SemanticCritic(provider).review(value)
+        report = await ReportAgent(provider).run(
+            {}, [], [e.model_dump() for e in value.evidence], review.model_dump(), lambda *_: None,
+        )
+        return review, report
+
+    review, report = asyncio.run(run())
+    assert len(provider.calls) == 2 and review.verdict == "insufficient"
+    assert review.issues[-1].id == "semantic_unavailable"
+    assert not report["conclusions"] and report["source_notes"] == [value.evidence[0].id]
+
+
+def test_yandex_critic_and_report_complete_with_a_page_link():
+    value = request()
+    provider = StructuredScript(
+        {"issues": [], "concerns": []},
+        {"conclusions": [
+            {"text": "В акте указаны обстоятельства размещения фотографии на Ozon.", "refs": [1]},
+            {"text": "Эта формулировка ссылается на отсутствующую страницу.", "refs": [99]},
+        ]},
+    )
+
+    async def run():
+        review = await SemanticCritic(provider).review(value)
+        return await ReportAgent(provider).run(
+            {}, [c.model_dump() for c in value.comparisons],
+            [e.model_dump() for e in value.evidence], review.model_dump(), lambda *_: None,
+        )
+
+    report = asyncio.run(run())
+    assert [name for name, _ in provider.calls] == ["grounded_critic", "grounded_report"]
+    assert provider.calls[1][1]["evidence"][0]["ref"] == 1
+    assert len(report["conclusions"]) == 1
+    assert report["conclusions"][0]["evidence_ids"] == [value.evidence[0].id]

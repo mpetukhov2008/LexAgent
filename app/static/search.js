@@ -75,7 +75,7 @@ window.renderSearch = function renderSearch(container, search) {
   }
   if (search.report?.source_notes?.length && !search.report?.conclusions?.length) {
     const notes = el('section', undefined, 'report-conclusions');
-    notes.append(el('h3', 'Ссылки на дословные фрагменты'));
+    notes.append(el('h3', 'Дословные фрагменты со страницами · ' + search.report.source_notes.length));
     for (const id of search.report.source_notes) {
       notes.append(citation(id, evidence, () => revealEvidence()));
     }
