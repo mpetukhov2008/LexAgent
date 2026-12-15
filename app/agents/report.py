@@ -59,7 +59,8 @@ class ReportAgent:
                                     "message": "Нет цитат, разрешённых для выводов критиком"})
                 return evidence_memo(
                     evidence, critique, "Записка с источниками готова. Выводы не сформированы.",
-                    next((issue["message"] for issue in issues if not issue.get("evidence_ids")),
+                    next((issue["message"] for issue in issues
+                          if issue.get("message") and not issue.get("evidence_ids")),
                          "Нет проверенных фрагментов, разрешённых для выводов."),
                 )
             refs = {item["id"]: index for index, item in enumerate(verified.values(), 1)}

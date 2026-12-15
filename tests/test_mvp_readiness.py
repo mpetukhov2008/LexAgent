@@ -57,10 +57,12 @@ def test_report_never_uses_blocked_or_invented_citations():
     def reply(request):
         body = json.loads(request.content)
         assert body["response_format"]["json_schema"]["name"] == "grounded_report"
+        context = json.loads(body["messages"][1]["content"])
+        assert context["evidence"] == [{"text_verified": True, "ref": 1}]
         return model_reply({"conclusions": [
-            {"text": "Допустимый предварительный вывод", "evidence_ids": ["ok"]},
-            {"text": "Заблокированный предварительный вывод", "evidence_ids": ["blocked"]},
-            {"text": "Тезис с выдуманной ссылкой", "evidence_ids": ["unknown"]},
+            {"text": "Допустимый предварительный вывод", "refs": [1]},
+            {"text": "Заблокированный предварительный вывод", "refs": [2]},
+            {"text": "Тезис с выдуманной ссылкой", "refs": [99]},
         ]})
 
     provider = YandexProvider(Settings(api_key="mock-key", folder_id="folder"),
