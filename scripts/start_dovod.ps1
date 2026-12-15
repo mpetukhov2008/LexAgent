@@ -58,8 +58,24 @@ function Get-TaskPython {
     if (Test-Path -LiteralPath $taskRuntime) {
         throw 'Локальная папка Python повреждена. Удалите только data/python-3.14.10 и повторите запуск.'
     }
-    $taskExtract = Join-Path $taskRoot ('data\python-extract-' + [Guid]::NewGuid().ToString('N'))
-    Expand-Archive -LiteralPath $taskArchive -DestinationPath $taskExtract
+    $taskExtract = Join-Path (Join-Path $taskRoot 'data') ('py-' + [IO.Path]::GetRandomFileName())
+    # The archive has already been checked against the pinned SHA256. Use the
+    # system extractor and relative ASCII arguments even if the project path is Cyrillic.
+    $taskTar = Join-Path ([Environment]::SystemDirectory) 'tar.exe'
+    try {
+        if (Test-Path -LiteralPath $taskTar -PathType Leaf) {
+            New-Item -ItemType Directory -Path $taskExtract | Out-Null
+            Push-Location -LiteralPath (Split-Path -Parent $taskExtract)
+            try {
+                & $taskTar -xf (Split-Path -Leaf $taskArchive) -C (Split-Path -Leaf $taskExtract)
+                if ($LASTEXITCODE -ne 0) { throw ('tar.exe: ' + $LASTEXITCODE) }
+            } finally { Pop-Location }
+        } else {
+            Expand-Archive -LiteralPath $taskArchive -DestinationPath $taskExtract
+        }
+    } catch {
+        throw ('Не удалось распаковать Python. Распакуйте ДОВОД в короткую папку, например C:\Dovod, и запустите снова. Причина: ' + $_.Exception.Message)
+    }
     if (-not (Test-TaskPython (Join-Path $taskExtract 'python.exe'))) {
         throw 'Распакованный Python не запускается. Попробуйте короткую папку, например C:\Dovod.'
     }
