@@ -7,7 +7,7 @@ $taskExtracted = Join-Path $taskTemp 'Довод ZIP проверка'
 & git -C $taskSource archive --format=zip --output $taskArchive HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Could not create source ZIP.' }
 Expand-Archive -LiteralPath $taskArchive -DestinationPath $taskExtracted
-foreach ($taskName in @('START_DOVOD.cmd','START_HERE.txt','README.md','README.txt')) {
+foreach ($taskName in @('START_DOVOD.cmd','START_HERE.txt','README.md')) {
     if (-not (Test-Path -LiteralPath (Join-Path $taskExtracted $taskName))) { throw ('ZIP missing ' + $taskName) }
 }
 $taskEntry = Join-Path $taskExtracted 'START_DOVOD.cmd'

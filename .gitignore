@@ -4,14 +4,9 @@ __pycache__/
 .ruff_cache/
 *.pyc
 .env
+.env.*
+!.env.example
 data/
 *.log
-# Browser diagnostics are downloadable CI artifacts, not application assets.
-reports/ui-*.jpg
-reports/ci-*.xml
-reports/critic-eval-*.json
-reports/retrieval-eval.json
-
-# Generated browser screenshots are CI artifacts.
-reports/ui-desktop.png
-reports/ui-mobile.png
+# Generated diagnostics and test output.
+/reports/
