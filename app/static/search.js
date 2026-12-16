@@ -187,7 +187,11 @@ window.renderSearch = function renderSearch(container, search) {
   revealEvidence = () => {filter.value = ''; drawCards();};
   if (search.critique) {
     section.append(el('h3', 'Проверка и ограничения'));
-    for (const concern of search.critique.concerns || []) section.append(el('p', cleanReportText(concern), 'notice warn'));
+    for (const concern of search.critique.concerns || []) {
+      const message = concern === 'comparison_incomplete'
+        ? 'Сравнение актов завершено частично.' : concern;
+      section.append(el('p', cleanReportText(message), 'notice warn'));
+    }
   }
   for (const [title, values] of [['Что ещё нужно подтвердить', search.report?.missing_evidence], ['Следующие действия', search.report?.next_steps]]) {
     if (!values?.length) continue;

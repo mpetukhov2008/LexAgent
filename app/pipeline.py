@@ -488,7 +488,8 @@ class SearchPipeline:
         if ranking.get("incomplete"):
             state["coverage"]["comparison_incomplete"] = True
             state["coverage"]["unassessed_act_ids"] = ranking.get("unassessed_act_ids", [])
-            note = "Лимит сравнения исчерпан; критику переданы проверенные материалы"
+            note = ranking.get("limitation",
+                               "Лимит сравнения исчерпан; критику переданы проверенные материалы")
             if note not in warnings:
                 warnings.append(note)
         valid_ids = {c["id"] for c in readable}

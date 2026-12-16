@@ -134,7 +134,7 @@ def test_pipeline_research_hook_checkpoints_and_resume_without_repeating_researc
         ("get_verified_materials", {}), ("finish_report", {}),
     ]
     if native:
-        queue = iter(steps[:2] + steps[6:-2])
+        queue = iter(steps[:2] + steps[10:12])
 
         def handler(request):
             body = json.loads(request.content)
@@ -143,10 +143,15 @@ def test_pipeline_research_hook_checkpoints_and_resume_without_repeating_researc
                 schema = body["response_format"]["json_schema"]["name"]
                 if schema == "research_fragment_selection":
                     value = {"items": [{"fragment_id": "f1", "category": "facts"}]}
+                elif schema == "grounded_comparison":
+                    value = {"relevance": "medium", "perspective": "unknown", "findings": [
+                        {"dimension": "placement", "relation": "similarity",
+                         "text": "Учебное сопоставление", "refs": [1]},
+                    ]}
                 else:
                     assert schema == "grounded_report"
                     value = {"conclusions": [{"text": "Учебный вывод с точной ссылкой",
-                                              "evidence_ids": [eid]}]}
+                                              "refs": [1]}]}
                 return httpx.Response(200, json={"choices": [{"message": {
                     "role": "assistant", "content": json.dumps(value),
                 }}]})
@@ -178,6 +183,8 @@ def test_pipeline_research_hook_checkpoints_and_resume_without_repeating_researc
 
     first, second = asyncio.run(run())
     assert first["evidence"][0]["id"] == second["evidence"][0]["id"] == eid
+    if native:
+        assert first["report"]["conclusions"][0]["evidence_ids"] == [eid]
     assert "external_research" in state and any("external_research" in x for x in saved)
     assert any("все доступные страницы" in limit for limit in first["limits"])
     assert len([e for e in events if e[0] == "stage_tool" and

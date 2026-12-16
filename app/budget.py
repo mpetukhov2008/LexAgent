@@ -10,7 +10,7 @@ class BudgetedProvider:
     async def choose(self, messages, tools=None):
         used = self.state.get("model_calls", 0)
         if used >= self.limit:
-            raise AgentError("Исчерпан общий бюджет вызовов модели")
+            raise AgentError("Исчерпан общий бюджет вызовов модели", code="budget")
         self.state["model_calls"] = used + 1
         self.save()
         result = await self.provider.choose(messages) if tools is None else (
