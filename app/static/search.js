@@ -4,6 +4,10 @@ function cleanReportText(value) {
   return String(value || '').replace(/\\n/g, '\n').replace(/\\"\s*[,}\]\s]*$/, '').trim();
 }
 
+function cleanGroundedText(value) {
+  return cleanReportText(value).replace(/\s*\(ref\s+\d+\)/gi, '');
+}
+
 function sourceLink(label, value, page) {
   try {
     const url = new URL(value);
@@ -41,6 +45,87 @@ function citation(identity, evidence, reveal) {
   return button;
 }
 
+const historyNotice = 'Полнота истории обжалования не подтверждена. Окончательность акта неизвестна.';
+
+function limitationKind(message) {
+  if (/^(?:history_incomplete|history_unknown)(?:\b|:)/i.test(message) ||
+      /^полнота истории обжалования не подтверждена/i.test(message)) return 'history';
+  if (/^comparison_incomplete(?:\b|:)/i.test(message) ||
+      /^(?:лимит сравнения исчерпан|не все акты сопоставлены|повторное сравнение завершено частично)/i
+        .test(message)) return 'comparison';
+  if (/^смысловая проверка моделью выполнена/i.test(message)) return 'reviewed';
+  return '';
+}
+
+function comparisonStatus(search, acts, evidence) {
+  if (!acts.length || !Array.isArray(search.comparisons)) return null;
+  const byId = new Map(evidence.filter(e => e.text_verified === true).map(e => [e.id, e]));
+  const partial = new Set(search.coverage?.unassessed_act_ids || []);
+  const grounded = new Set(search.comparisons.filter(c => (c.findings || []).some(f =>
+    (f.evidence_ids || []).length && f.evidence_ids.every(id => {
+      const item = byId.get(id);
+      return (item?.act_id || item?.case_id) === c.case_id;
+    })
+  )).map(c => c.case_id));
+  const totals = {grounded: 0, noText: 0, noQuotes: 0, noFinding: 0, partial: 0};
+  const citedActs = new Set([...byId.values()].map(e => e.act_id || e.case_id));
+  for (const act of acts) {
+    if (grounded.has(act.id)) {
+      totals.grounded++;
+      if (partial.has(act.id)) totals.partial++;
+    } else if (act.read_error) totals.noText++;
+    else if (!citedActs.has(act.id)) totals.noQuotes++;
+    else totals.noFinding++;
+  }
+  return totals;
+}
+
+function renderReview(section, search, acts, evidence) {
+  const coverage = search.coverage || {};
+  const critique = search.critique;
+  const concerns = (critique?.concerns || []).map(cleanReportText).filter(Boolean);
+  const originalWarnings = (search.warnings || []).map(cleanReportText).filter(Boolean);
+  const issues = critique?.issues || [];
+  const needsHistoryNotice = coverage.history_complete === false ||
+    [...concerns, ...originalWarnings].some(text => limitationKind(text) === 'history');
+  const status = comparisonStatus(search, acts, evidence);
+  if (critique || status || needsHistoryNotice) {
+    const review = el('section', undefined, 'review-summary');
+    review.append(el('h3', 'Проверка и ограничения'));
+    if (concerns.some(text => limitationKind(text) === 'reviewed')) {
+      review.append(el('p', 'Смысловая проверка моделью выполнена. Выводы проверяет юрист.', 'hint'));
+    }
+    if (needsHistoryNotice) review.append(el('p', historyNotice, 'notice warn'));
+    if (status && coverage.source !== 'local') {
+      review.append(el('p', 'Сопоставления с цитатами: ' + status.grounded + ' из ' +
+        acts.length + ' актов.', 'notice'));
+      const reasons = [
+        [status.noText, 'текст акта не получен'],
+        [status.noQuotes, 'нет сверенных цитат'],
+        [status.noFinding, 'сопоставление с цитатой не сохранено'],
+        [status.partial, 'есть частичное сопоставление'],
+      ].filter(([count]) => count).map(([count, label]) => label + ' — ' + count);
+      if (reasons.length) review.append(el('p', reasons.join('; ') + '.', 'hint'));
+    }
+    const blocking = [...new Set(issues.filter(issue => issue.blocking)
+      .map(issue => cleanReportText(issue.message)).filter(Boolean))];
+    for (const message of blocking) review.append(el('p', message, 'notice warn'));
+    if (review.children.length > 1) section.append(review);
+  }
+  const blockingMessages = new Set(issues.filter(issue => issue.blocking)
+    .map(issue => cleanReportText(issue.message)));
+  const notes = [...new Set([...originalWarnings, ...concerns, ...(search.limits || [])])]
+    .filter(text => text && !limitationKind(text) && !blockingMessages.has(text));
+  if (notes.length) {
+    const details = el('details', undefined, 'query-log');
+    details.append(el('summary', 'Подробности проверки и поиска'));
+    const list = el('ul');
+    for (const text of notes) list.append(el('li', text));
+    details.append(list);
+    section.append(details);
+  }
+}
+
 window.renderSearch = function renderSearch(container, search) {
   const acts = search.cases || [];
   const evidence = (search.evidence || []).map((e, i) => ({...e, id: e.id || 'legacy-' + i}));
@@ -48,25 +133,13 @@ window.renderSearch = function renderSearch(container, search) {
   let revealEvidence = () => {};
   section.append(el('h2', 'Судебная практика'));
   const coverage = search.coverage || {};
-  const localOnly = search.external_search_attempted === false || coverage.source === 'local';
-  section.append(el('p', localOnly ? 'Локальная библиотека · внешний поиск не выполнялся' : 'Поиск по доступным источникам · охват ограничен', 'run-meta'));
-  for (const warning of search.warnings || []) section.append(el('p', warning, 'notice warn'));
   if (search.report) section.append(el('p', cleanReportText(search.report.summary), 'notice'));
-  const allQueries = [...(coverage.queries || []), ...(coverage.counterexample_search?.queries || [])];
-  if (allQueries.length) {
-    const log = el('details', undefined, 'query-log');
-    log.append(el('summary', 'Как искали · запросов: ' + allQueries.length));
-    const list = el('ol');
-    for (const q of allQueries) list.append(el('li', q.query + ' — ' + (q.local_count || 0) + ' локальных, ' + (q.remote_count || 0) + ' внешних' + (q.error ? ' · ' + q.error : '')));
-    log.append(list, el('p', 'Кандидатов: ' + (coverage.candidate_acts || 0) + ' · Отобрано актов: ' + acts.length + '. Ранжирование не является оценкой вероятности выигрыша.', 'hint'));
-    section.append(log);
-  }
   if (search.report?.conclusions?.length) {
     const report = el('section', undefined, 'report-conclusions');
     report.append(el('h3', 'Предварительные выводы'));
     for (const conclusion of search.report.conclusions) {
       const item = el('article');
-      item.append(el('p', cleanReportText(conclusion.text)));
+      item.append(el('p', cleanGroundedText(conclusion.text)));
       for (const identity of conclusion.evidence_ids || []) item.append(citation(identity, evidence, () => revealEvidence()));
       report.append(item);
     }
@@ -82,8 +155,17 @@ window.renderSearch = function renderSearch(container, search) {
     notes.append(el('p', 'Это материалы для проверки, а не выводы о споре.', 'hint'));
     section.append(notes);
   }
-  for (const reason of search.report?.missing_evidence || []) {
-    section.append(el('p', reason, 'hint'));
+  renderReview(section, search, acts, evidence);
+  const localOnly = search.external_search_attempted === false || coverage.source === 'local';
+  section.append(el('p', localOnly ? 'Локальная библиотека · внешний поиск не выполнялся' : 'Поиск по доступным источникам · охват ограничен', 'run-meta'));
+  const allQueries = [...(coverage.queries || []), ...(coverage.counterexample_search?.queries || [])];
+  if (allQueries.length) {
+    const log = el('details', undefined, 'query-log');
+    log.append(el('summary', 'Как искали · запросов: ' + allQueries.length));
+    const list = el('ol');
+    for (const q of allQueries) list.append(el('li', q.query + ' — ' + (q.local_count || 0) + ' локальных, ' + (q.remote_count || 0) + ' внешних' + (q.error ? ' · ' + q.error : '')));
+    log.append(list, el('p', 'Кандидатов: ' + (coverage.candidate_acts || 0) + ' · Отобрано актов: ' + acts.length + '. Ранжирование не является оценкой вероятности выигрыша.', 'hint'));
+    section.append(log);
   }
   if (!acts.length || coverage.remote_failed) {
     const actions = el('div', undefined, 'source-actions');
@@ -134,11 +216,11 @@ window.renderSearch = function renderSearch(container, search) {
           body.append(el('p', perspective[comparison.perspective || 'unknown'], 'perspective'));
           const columns = el('div', undefined, 'comparison-columns');
           for (const [title, text] of [['СОВПАДЕНИЯ', comparison.similarities], ['СУЩЕСТВЕННЫЕ ОТЛИЧИЯ', comparison.differences]]) {
-            const column = el('div'); column.append(el('h4', title), el('p', text)); columns.append(column);
+            const column = el('div'); column.append(el('h4', title), el('p', cleanGroundedText(text))); columns.append(column);
           }
           body.append(columns);
           for (const finding of comparison.findings || []) {
-            const detail = el('div', undefined, 'finding'); detail.append(el('p', finding.text));
+            const detail = el('div', undefined, 'finding'); detail.append(el('p', cleanGroundedText(finding.text)));
             for (const identity of finding.evidence_ids || []) detail.append(citation(identity, evidence, () => revealEvidence()));
             body.append(detail);
           }
@@ -185,20 +267,11 @@ window.renderSearch = function renderSearch(container, search) {
   }
   filter.oninput = drawCards; order.onchange = drawCards; drawCards();
   revealEvidence = () => {filter.value = ''; drawCards();};
-  if (search.critique) {
-    section.append(el('h3', 'Проверка и ограничения'));
-    for (const concern of search.critique.concerns || []) {
-      const message = concern === 'comparison_incomplete'
-        ? 'Сравнение актов завершено частично.' : concern;
-      section.append(el('p', cleanReportText(message), 'notice warn'));
-    }
-  }
   for (const [title, values] of [['Что ещё нужно подтвердить', search.report?.missing_evidence], ['Следующие действия', search.report?.next_steps]]) {
     if (!values?.length) continue;
     section.append(el('h3', title)); const list = el('ul');
     for (const value of values) list.append(el('li', cleanReportText(value))); section.append(list);
   }
-  for (const limit of search.limits || []) section.append(el('p', limit, 'hint'));
   const print = el('button', 'Печать / сохранить PDF', 'secondary'); print.type = 'button'; print.onclick = () => window.print();
   section.append(print); container.append(section);
 };
