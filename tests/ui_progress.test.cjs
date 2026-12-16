@@ -82,10 +82,10 @@ test('results precede consolidated review and incomplete comparison reasons are 
     cases: [act('a'), act('b'), act('c'), {...act('d'), read_error: 'Текст недоступен'}],
     evidence: [evidenceRow('e1', 'a'), evidenceRow('e3', 'c')],
     comparisons: [
-      {case_id: 'a', findings: [{text: 'Сопоставление', evidence_ids: ['e1']}]},
+      {case_id: 'a', findings: [{text: 'Сопоставление (refs: 1; 2)', evidence_ids: ['e1']}]},
       {case_id: 'c', findings: []},
     ],
-    report: {summary: 'Итог готов', conclusions: [{text: 'Вывод (ref 1)', evidence_ids: ['e1']}]},
+    report: {summary: 'Итог готов', conclusions: [{text: 'Вывод (ref: 1, 2)', evidence_ids: ['e1']}]},
     coverage: {history_complete: false, comparison_incomplete: true, unassessed_act_ids: ['b']},
     critique: {
       concerns: [
@@ -103,6 +103,8 @@ test('results precede consolidated review and incomplete comparison reasons are 
   assert.ok(flattened.indexOf('Предварительные выводы') <
     flattened.indexOf('Проверка и ограничения'));
   assert.ok(flattened.includes('Вывод'));
+  assert.ok(flattened.includes('Сопоставление'));
+  assert.ok(!flattened.some(t => /\(refs?\b/i.test(t)));
   assert.ok(flattened.includes('Источник · с. 1'));
   assert.equal(flattened.filter(t => t.includes('Полнота истории обжалования')).length, 1);
   assert.ok(flattened.includes('Сопоставления с цитатами: 1 из 4 актов.'));
