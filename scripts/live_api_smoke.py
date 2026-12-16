@@ -1,4 +1,4 @@
-"""Explicit live API smoke test: localhost -> SQLite/PostgreSQL -> YandexGPT Pro 5.1.
+"""Explicit live API smoke test: localhost -> SQLite -> YandexGPT Pro 5.1.
 
 Consumes model/source quota on synthetic client input. No synthetic court acts
 are inserted into the working library. Source failure remains a partial result.

@@ -130,16 +130,6 @@ try {
             }
         }
     }
-    if (Test-Path -LiteralPath 'data\pg\PG_VERSION') {
-        $taskPgBin = if ($env:PG_BIN) { $env:PG_BIN } else { 'C:\Program Files\PostgreSQL\17\bin' }
-        $taskPgCtl = Join-Path $taskPgBin 'pg_ctl.exe'
-        if (-not (Test-Path -LiteralPath $taskPgCtl)) { throw 'Для прежней локальной базы укажите PG_BIN. Новому ZIP PostgreSQL не нужен.' }
-        & $taskPgCtl -D data/pg status | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            & $taskPgCtl -D data/pg -l data/pg-server.log -o '-p 55432 -h 127.0.0.1' start
-            if ($LASTEXITCODE -ne 0) { throw 'Не удалось запустить настроенный PostgreSQL.' }
-        }
-    }
     $taskServerArguments = @('-m','app.desktop','--port',[string]$Port)
     if ($NoBrowser -or $SmokeTest) { $taskServerArguments += '--no-browser' }
     if ($SmokeTest) { $taskServerArguments += '--smoke-test' }

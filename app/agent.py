@@ -579,6 +579,9 @@ class YandexProvider:
                      for k in ("prompt_tokens", "completion_tokens")}
             return {"role": "assistant", "content": content,
                     "tool_calls": clean_calls}, usage
+        except ImportError:
+            raise AgentError("Не удалось настроить сетевой транспорт Yandex API",
+                             code="network_config") from None
         except httpx.TimeoutException:
             raise AgentError("Yandex API не ответил за 60 секунд", code="timeout") from None
         except httpx.HTTPError:

@@ -35,7 +35,7 @@ def test_health_identity_requires_dovod_and_the_current_folder():
 
 
 def test_smoke_starts_and_stops_real_local_server(tmp_path):
-    env = {**os.environ, "DATABASE_URL": "", "DATABASE_PATH": str(tmp_path / "zip.sqlite3"),
+    env = {**os.environ, "DATABASE_PATH": str(tmp_path / "zip.sqlite3"),
            "YANDEX_API_KEY": "", "PARSER_API_KEY": "", "PYTHONUTF8": "1"}
     result = subprocess.run(
         [sys.executable, "-m", "app.desktop", "--port", "0", "--no-browser", "--smoke-test"],

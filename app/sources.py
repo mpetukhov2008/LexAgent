@@ -194,6 +194,8 @@ class ParserClient:
             temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             temporary.replace(target)
             return data
+        except ImportError:
+            raise AgentError("Не удалось настроить сетевой транспорт Parser API") from None
         except (httpx.TimeoutException, httpx.NetworkError):
             raise TransientSourceError(0) from None
         except (httpx.HTTPError, ValueError, OSError):

@@ -19,7 +19,6 @@ from app.db import Conflict, Store
 from app.documents import OriginalStore
 from app.integrations import team_agents
 from app.library import ActImport, Library
-from app.postgres import PostgresStore
 from app.schemas import Clarifications, Intake, StrictModel
 from app.sources import ParserClient
 from app.upload_processing import decode_upload, extract_image, validate_upload
@@ -68,9 +67,7 @@ class BodyLimit:
 
 def create_app(settings=None, research_agent=None, critic_agent=None):
     settings = settings or Settings.from_env()
-    store = (
-        PostgresStore(settings.database_url) if settings.database_url else Store(settings.database)
-    )
+    store = Store(settings.database)
     library = Library(store)
     if research_agent is None and critic_agent is None:
         research_agent, critic_agent = team_agents(settings)
@@ -168,7 +165,7 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
             {
                 "status": "ok" if worker_ok else "degraded",
                 "worker": worker_ok,
-                "database": "PostgreSQL" if settings.database_url else "SQLite",
+                "database": "SQLite",
                 "schema_version": 1,
                 "application": "dovod",
                 "instance_id": runtime_instance_id(),
@@ -182,7 +179,7 @@ def create_app(settings=None, research_agent=None, critic_agent=None):
             "yandex_ready": settings.yandex_ready,
             "model_framework": "Yandex AI Studio / Chat Completions",
             "parser_configured": bool(settings.parser_api_key),
-            "database": "PostgreSQL" if settings.database_url else "SQLite",
+            "database": "SQLite",
             "model": "YandexGPT Pro 5.1",
             "model_uri_valid": settings.model_valid,
             "implemented_agents": ["intake", "search", "comparison", "report"] +

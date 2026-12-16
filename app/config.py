@@ -20,7 +20,6 @@ class Settings:
     model_uri: str = ""
     enable_yandex: bool = True
     enable_rule_critic: bool = False
-    database_url: str = field(default="", repr=False)
     parser_api_key: str = field(default="", repr=False)
     worker_enabled: bool = True
     poll_seconds: float = 0.3
@@ -72,7 +71,6 @@ class Settings:
         path = Path(os.getenv("DATABASE_PATH", "data/prospects.sqlite3"))
         documents = Path(os.getenv("DOCUMENT_DIR") or str(ROOT / "data/originals"))
         return cls(
-            database_url=os.getenv("DATABASE_URL", ""),
             parser_api_key=os.getenv("PARSER_API_KEY", ""),
             enable_tool_research=os.getenv("ENABLE_TOOL_RESEARCH", "true").lower() == "true",
             enable_semantic_critic=os.getenv("ENABLE_SEMANTIC_CRITIC", "true").lower() == "true",

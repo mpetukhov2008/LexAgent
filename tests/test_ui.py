@@ -29,7 +29,7 @@ def test_browser_intake_library_search_and_mobile(tmp_path):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    env = {**os.environ, "DATABASE_URL": "", "DATABASE_PATH": str(tmp_path / "ui.sqlite3"),
+    env = {**os.environ, "DATABASE_PATH": str(tmp_path / "ui.sqlite3"),
            "PARSER_API_KEY": "ui-test-key", "YANDEX_API_KEY": ""}
     process = subprocess.Popen(
         [
