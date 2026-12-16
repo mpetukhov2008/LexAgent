@@ -47,6 +47,10 @@ TOOLS = [
 class AgentError(Exception):
     """Only safe, authored messages may cross the API boundary."""
 
+    def __init__(self, message, *, code="provider_error", status=None):
+        super().__init__(message)
+        self.code, self.status = code, status
+
 
 class ToolError(Exception):
     pass
@@ -530,20 +534,24 @@ class YandexProvider:
                 )
             if response.status_code in (401, 403):
                 raise AgentError(f"Yandex API: HTTP {response.status_code}. "
-                                 "Проверьте ключ, каталог и роль")
+                                 "Проверьте ключ, каталог и роль",
+                                 code="auth", status=response.status_code)
             if response.status_code == 429:
-                raise AgentError("Yandex API: HTTP 429. Превышена квота; повторите позже")
+                raise AgentError("Yandex API: HTTP 429. Превышена квота; повторите позже",
+                                 code="quota", status=429)
             if response.status_code in (400, 413):
                 raise AgentError(f"Yandex API: HTTP {response.status_code}. Проверьте модель, "
-                                 "схемы инструментов и объём контекста (32k токенов)")
+                                 "схемы инструментов и объём контекста (32k токенов)",
+                                 code="request_rejected", status=response.status_code)
             if response.status_code != 200:
-                raise AgentError(f"Yandex API вернул HTTP {response.status_code}")
+                raise AgentError(f"Yandex API вернул HTTP {response.status_code}",
+                                 code="http_error", status=response.status_code)
             if len(response.content) > 1_000_000:
                 raise AgentError("Ответ модели превышает допустимый размер")
             data = response.json()
             choice = data["choices"][0]
             if choice.get("finish_reason") == "length":
-                raise AgentError("Ответ модели обрезан лимитом токенов")
+                raise AgentError("Ответ модели обрезан лимитом токенов", code="truncated")
             message = choice["message"]
             calls = message.get("tool_calls") or []
             if not isinstance(calls, list):
@@ -572,11 +580,12 @@ class YandexProvider:
             return {"role": "assistant", "content": content,
                     "tool_calls": clean_calls}, usage
         except httpx.TimeoutException:
-            raise AgentError("Yandex API не ответил за 60 секунд") from None
+            raise AgentError("Yandex API не ответил за 60 секунд", code="timeout") from None
         except httpx.HTTPError:
-            raise AgentError("Не удалось соединиться с Yandex API") from None
+            raise AgentError("Не удалось соединиться с Yandex API", code="network") from None
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-            raise AgentError("Yandex API вернул некорректный формат ответа") from None
+            raise AgentError("Yandex API вернул некорректный формат ответа",
+                             code="invalid_response") from None
 
     async def check(self):
         """One paid request with public synthetic input, validating native tool calling."""

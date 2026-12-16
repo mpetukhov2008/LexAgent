@@ -42,8 +42,8 @@ class Settings:
     source_request_deadline: int = 25
     history_case_limit: int = 2
     history_case_timeout: int = 12
-    hydrate_timeout: int = 18
-    hydrate_limit: int = 3
+    hydrate_timeout: int = 22
+    hydrate_limit: int = 4
     source_backoff: float = 0.5
     history_max_acts: int = 100
     history_max_pages: int = 10

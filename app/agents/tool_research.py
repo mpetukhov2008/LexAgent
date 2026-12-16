@@ -59,7 +59,7 @@ class ResearchAgent:
                 if identity != aid:
                     continue
                 # Every window remains an unmodified contiguous substring.
-                for match in re.finditer(r"\S[\s\S]{0,418}(?:\s|$)", text[:20000]):
+                for match in re.finditer(r"\S[\s\S]{0,518}(?:\s|$)", text[:20000]):
                     quote = match.group().strip()
                     if len(quote) < 20:
                         continue
@@ -70,7 +70,7 @@ class ResearchAgent:
                         "решил", "взыск", "отказ",
                     ))
                     candidates.append((score, page, quote))
-            for _, page, quote in sorted(candidates, key=lambda row: -row[0])[:4]:
+            for _, page, quote in sorted(candidates, key=lambda row: -row[0])[:6]:
                 key = "f" + str(len(fragments) + 1)
                 fragments[key] = {"act_id": aid, "page": page, "quote": quote,
                                   "assertion_type": "unknown", "category": "unknown"}
@@ -84,7 +84,7 @@ class ResearchAgent:
         declaration = {
             "name": "research_fragment_selection",
             "schema": {"type": "object", "required": ["items"], "properties": {
-                "items": {"type": "array", "maxItems": 10, "items": {
+                "items": {"type": "array", "maxItems": 14, "items": {
                     "type": "object", "required": ["fragment_id", "category"], "properties": {
                         "fragment_id": {"type": "string", "enum": list(fragments)},
                         "category": {"type": "string", "enum": categories},
@@ -109,7 +109,7 @@ class ResearchAgent:
             if not isinstance(value, dict) or set(value) != {"items"}:
                 raise ValueError
             selected = value["items"]
-            if not isinstance(selected, list) or len(selected) > 10:
+            if not isinstance(selected, list) or len(selected) > 14:
                 raise ValueError
         except (ValueError, TypeError):
             raise AgentError("Исследователь не вернул список фрагментов по JSON-схеме") from None
