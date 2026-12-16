@@ -5,7 +5,7 @@ function cleanReportText(value) {
 }
 
 function cleanGroundedText(value) {
-  return cleanReportText(value).replace(/\s*\(ref\s+\d+\)/gi, '');
+  return cleanReportText(value).replace(/\s*\(\s*refs?\s*:?\s*\d+(?:\s*[,;]\s*\d+)*\s*\)/gi, '');
 }
 
 function sourceLink(label, value, page) {
