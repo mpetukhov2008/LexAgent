@@ -6,7 +6,6 @@ from typing import Literal
 from pydantic import Field, StrictInt, ValidationError
 
 from app.agent import AgentError, inline_schema, supports_structured
-
 from app.agents.runtime import ToolStepLimit, tool_loop
 from app.contracts import ComparisonResult, Finding
 from app.schemas import Empty, StrictModel
