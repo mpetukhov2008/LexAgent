@@ -14,7 +14,6 @@ from app.agent import AgentError  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.db import Store  # noqa: E402
 from app.library import Library  # noqa: E402
-from app.postgres import PostgresStore  # noqa: E402
 from app.sources import ParserClient, date_key  # noqa: E402
 
 
@@ -36,9 +35,7 @@ async def build(numbers, limit, output, per_case_limit=None, targets=None):
         print("Настройте PARSER_API_KEY в локальном .env", file=sys.stderr)
         return 2
     source = ParserClient(settings)
-    store = (
-        PostgresStore(settings.database_url) if settings.database_url else Store(settings.database)
-    )
+    store = Store(settings.database)
     library, documents, histories, warnings = Library(store), [], {}, []
     progress = {}
     for number in numbers:
